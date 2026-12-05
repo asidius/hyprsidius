@@ -147,7 +147,8 @@ def rule_summary(r):
     elif r["position"] == "saved":
         pu = "%" if r["pos_unit"] == "%" else ""
         bits.append(f"{_n(r['x'])}{pu}, {_n(r['y'])}{pu} from {r['anchor'].replace('-', ' ')}")
-    if r["on_open"]:
+    from core import opens_with_rule
+    if opens_with_rule(r):
         bits.append("on open")
     if str(r["workspace"]).strip():
         bits.append(f"workspace {r['workspace']}")
@@ -238,7 +239,20 @@ class RuleEditor:
         self._pos_sensitive()
 
         def mode_changed(*_):
-            free = self._modes[self.mode.get_selected()] in ("", "float")
+            m = self._modes[self.mode.get_selected()]
+            free = m in ("", "float")
+            # a window mode is how it opens, so it always applies on open
+            if m:
+                self._on_open_user = self._on_open_user if hasattr(self, "_on_open_user") else self.on_open.get_active()
+                self.on_open.set_active(True)
+                self.on_open.set_sensitive(False)
+                self.on_open.set_subtitle("Always on with a window mode")
+            else:
+                self.on_open.set_sensitive(True)
+                if hasattr(self, "_on_open_user"):
+                    self.on_open.set_active(self._on_open_user)
+                    del self._on_open_user
+                self.on_open.set_subtitle("Place the app as it launches, if it opens floating or on the set workspace")
             for row in (self.size, self.pos, self.pin):
                 row.set_sensitive(free)
             if free:

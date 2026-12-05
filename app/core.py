@@ -14,7 +14,7 @@ import uuid
 from pathlib import Path
 
 APP_ID = "dev.ptdev.Hyprsidius"
-VERSION = "5.9.6"
+VERSION = "5.9.7"
 CONFIG_VERSION = 3  # bump with a migration in _migrate() whenever the settings format changes
 XDG_CONFIG = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
 RUNTIME = Path(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}")
@@ -462,10 +462,16 @@ def rule_in_profile(r, profile):
     return not r["profile"] or r["profile"] == profile
 
 
+def opens_with_rule(r):
+    """Whether the rule applies as the window opens. A window mode (Floating, Tiled, ...) is about how
+    the window opens, so it always does; otherwise it's the "Apply when it opens" switch."""
+    return bool(r.get("on_open")) or (r.get("mode") or "") in MODES[1:]
+
+
 def rule_matches(r, c, profile, opened=False):
     if r["class"] != c.get("class", "") or not r["enabled"] or not rule_in_profile(r, profile):
         return False
-    if opened and not r["on_open"]:
+    if opened and not opens_with_rule(r):
         return False
     if r["title"] and r["title"].lower() not in (c.get("title") or "").lower():
         return False
@@ -656,7 +662,7 @@ def build_lua(cfg, profile=None):
         if mode in MODES[1:]:  # how the window opens: floating, tiled, fullscreen or maximized
             out.append(f"pcall(hl.window_rule, {{ name = {lua_q('hyprsidius-' + r['id'] + '-mode')}, "
                        f"match = {_match(r)}, {mode} = true }})")
-        if r["on_open"] and mode in ("", "float") and (r["size"] or r["position"] != "none" or r["pin"]):
+        if opens_with_rule(r) and mode in ("", "float") and (r["size"] or r["position"] != "none" or r["pin"]):
             ws = str(r["workspace"]).strip()
             floaty = bool(ws) or mode == "float"
             eff = ["float = true"] if floaty else []
