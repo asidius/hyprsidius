@@ -14,7 +14,7 @@ import uuid
 from pathlib import Path
 
 APP_ID = "dev.ptdev.Hyprsidius"
-VERSION = "5.5.0"
+VERSION = "5.6.0"
 CONFIG_VERSION = 3  # bump with a migration in _migrate() whenever the settings format changes
 XDG_CONFIG = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
 RUNTIME = Path(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}")
@@ -823,13 +823,21 @@ def stop_tray():
         os.kill(pid, signal.SIGTERM)
 
 
+TRAY_PACKAGES = ["libayatana-appindicator", "gtk3", "python-gobject"]
+
+
+def tray_install_job():
+    """Install what the tray needs (official repos first), then turn the tray on."""
+    body = ("(\n" + install_script(TRAY_PACKAGES) + "\n) && echo && echo ':: Done' || echo '!! Something failed, see above'; "
+            f"{command('--tray-on')}; echo; read -r -p 'Press Enter to close. ' _")
+    return run_in_terminal(body)
+
+
 def tray_available():
+    """True if the bar shows tray icons. Hyprsidius draws its tray itself, so nothing needs installing."""
     try:
-        out = subprocess.run([sys.executable, "-c",
-                              "import gi; gi.require_version('AyatanaAppIndicator3','0.1');"
-                              "from gi.repository import AyatanaAppIndicator3"],
-                             capture_output=True, timeout=10)
-        return out.returncode == 0
+        from tray import watcher_present
+        return watcher_present()
     except Exception:
         return False
 

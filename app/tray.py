@@ -1,104 +1,255 @@
-"""Tray icon (GTK3 + Ayatana AppIndicator; runs as its own process)."""
+"""Tray icon, spoken directly over D-Bus (StatusNotifierItem + DBusMenu): no extra libraries needed."""
 
 import os
 import signal
 import sys
 
-from core import (CONFIG_FILE, TRAY_PID_FILE, active_profile, load_config, pid_alive, save_config,
-                  spawn, start_daemon, stop_daemon, tray_alive)
+from core import (APP_DIR, CONFIG_FILE, TRAY_PID_FILE, active_profile, load_config, pid_alive, save_config,
+                  spawn, start_daemon, stop_daemon, tray_alive, tray_icon)
+
+ITEM_XML = """<node><interface name="org.kde.StatusNotifierItem">
+<property name="Category" type="s" access="read"/><property name="Id" type="s" access="read"/>
+<property name="Title" type="s" access="read"/><property name="Status" type="s" access="read"/>
+<property name="WindowId" type="i" access="read"/><property name="IconName" type="s" access="read"/>
+<property name="IconThemePath" type="s" access="read"/><property name="IconPixmap" type="a(iiay)" access="read"/>
+<property name="OverlayIconName" type="s" access="read"/><property name="AttentionIconName" type="s" access="read"/>
+<property name="ToolTip" type="(sa(iiay)ss)" access="read"/><property name="ItemIsMenu" type="b" access="read"/>
+<property name="Menu" type="o" access="read"/>
+<method name="ContextMenu"><arg type="i" direction="in"/><arg type="i" direction="in"/></method>
+<method name="Activate"><arg type="i" direction="in"/><arg type="i" direction="in"/></method>
+<method name="SecondaryActivate"><arg type="i" direction="in"/><arg type="i" direction="in"/></method>
+<method name="Scroll"><arg type="i" direction="in"/><arg type="s" direction="in"/></method>
+<signal name="NewIcon"/><signal name="NewTitle"/><signal name="NewStatus"><arg type="s"/></signal>
+<signal name="NewToolTip"/>
+</interface></node>"""
+
+MENU_XML = """<node><interface name="com.canonical.dbusmenu">
+<property name="Version" type="u" access="read"/><property name="TextDirection" type="s" access="read"/>
+<property name="Status" type="s" access="read"/><property name="IconThemePath" type="as" access="read"/>
+<method name="GetLayout"><arg type="i" direction="in"/><arg type="i" direction="in"/><arg type="as" direction="in"/>
+<arg type="u" direction="out"/><arg type="(ia{sv}av)" direction="out"/></method>
+<method name="GetGroupProperties"><arg type="ai" direction="in"/><arg type="as" direction="in"/>
+<arg type="a(ia{sv})" direction="out"/></method>
+<method name="GetProperty"><arg type="i" direction="in"/><arg type="s" direction="in"/><arg type="v" direction="out"/></method>
+<method name="Event"><arg type="i" direction="in"/><arg type="s" direction="in"/><arg type="v" direction="in"/>
+<arg type="u" direction="in"/></method>
+<method name="EventGroup"><arg type="a(isvu)" direction="in"/><arg type="ai" direction="out"/></method>
+<method name="AboutToShow"><arg type="i" direction="in"/><arg type="b" direction="out"/></method>
+<method name="AboutToShowGroup"><arg type="ai" direction="in"/><arg type="ai" direction="out"/>
+<arg type="ai" direction="out"/></method>
+<signal name="LayoutUpdated"><arg type="u"/><arg type="i"/></signal>
+<signal name="ItemsPropertiesUpdated"><arg type="a(ia{sv})"/><arg type="a(ias)"/></signal>
+</interface></node>"""
+
+
+def watcher_present():
+    """True if the bar runs a tray (a StatusNotifierWatcher is on the session bus)."""
+    try:
+        from gi.repository import Gio, GLib
+        bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+        r = bus.call_sync("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus",
+                          "NameHasOwner", GLib.Variant("(s)", ("org.kde.StatusNotifierWatcher",)),
+                          GLib.VariantType("(b)"), 0, 2000, None)
+        return bool(r.unpack()[0])
+    except Exception:
+        return False
+
+
+def _pixmaps(icon_file):
+    """The icon as ARGB pixmaps, for bars that don't read icon files."""
+    out = []
+    try:
+        import gi
+        gi.require_version("GdkPixbuf", "2.0")
+        from gi.repository import GdkPixbuf
+        for size in (22, 32, 48):
+            png = icon_file.parent / "tray" / f"{icon_file.stem}-{size}.png"
+            src = png if png.exists() else icon_file
+            pb = GdkPixbuf.Pixbuf.new_from_file_at_size(str(src), size, size)
+            if not pb.get_has_alpha():
+                pb = pb.add_alpha(False, 0, 0, 0)
+            w, h, rs = pb.get_width(), pb.get_height(), pb.get_rowstride()
+            px = pb.get_pixels()
+            argb = bytearray()
+            for y in range(h):
+                row = px[y * rs:y * rs + w * 4]
+                for x in range(0, w * 4, 4):
+                    r, g, b, a = row[x], row[x + 1], row[x + 2], row[x + 3]
+                    argb += bytes((a, r, g, b))
+            out.append((w, h, bytes(argb)))
+    except Exception:
+        pass
+    return out
 
 
 def run_tray():
     if tray_alive():
         return
-    import gi
-    gi.require_version("Gtk", "3.0")
-    gi.require_version("AyatanaAppIndicator3", "0.1")
-    from gi.repository import AyatanaAppIndicator3 as AI
-    from gi.repository import GLib, Gtk
+    from gi.repository import Gio, GLib
 
     TRAY_PID_FILE.write_text(str(os.getpid()))
+    loop = GLib.MainLoop()
     for sig in (signal.SIGTERM, signal.SIGINT):
-        GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, sig, lambda *_: (Gtk.main_quit(), False)[1])
+        GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, sig, lambda *_: (loop.quit(), False)[1])
 
-    from core import APP_DIR
-    def icon_name(cfg):
-        from core import tray_icon
-        return tray_icon(cfg.get("tray_style"))
-    ind = AI.Indicator.new_with_path("hyprsidius", icon_name(load_config()),
-                                     AI.IndicatorCategory.APPLICATION_STATUS, str(APP_DIR / "icons"))
-    ind.set_title("Hyprsidius")
-    ind.set_status(AI.IndicatorStatus.ACTIVE)
-    seen = {"key": None}
+    bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+    icons_dir = APP_DIR / "icons"
+    st = {"rev": 1, "items": {}, "layout": None, "key": None, "icon": None, "pix": []}
 
-    def item(menu, label, cb=None, check=None):
-        if check is None:
-            mi = Gtk.MenuItem(label=label)
-        else:
-            mi = Gtk.CheckMenuItem(label=label)
-            mi.set_active(check)
-        if cb:
-            mi.connect("activate", lambda *_: cb())
-        menu.append(mi)
-        return mi
-
-    def submenu(menu, label):
-        mi = Gtk.MenuItem(label=label)
-        sub = Gtk.Menu()
-        mi.set_submenu(sub)
-        menu.append(mi)
-        return sub
-
+    # ---- menu model
     def set_override(name):
-        cfg = load_config()
-        cfg["profile_override"] = name
-        save_config(cfg)
+        c = load_config()
+        c["profile_override"] = name
+        save_config(c)
         spawn("--profile", name or "auto")
 
     def toggle_service():
         stop_daemon() if pid_alive() else start_daemon()
-        GLib.timeout_add(700, lambda: build(force=True) or False)
+        GLib.timeout_add(800, lambda: rebuild(True) or False)
 
     def hide():
-        cfg = load_config()
-        cfg["tray"] = False
-        save_config(cfg)
-        Gtk.main_quit()
+        c = load_config()
+        c["tray"] = False
+        save_config(c)
+        loop.quit()
 
-    def build(force=False):
+    def build_menu():
         cfg = load_config()
-        running = bool(pid_alive())
-        key = (CONFIG_FILE.stat().st_mtime if CONFIG_FILE.exists() else 0, running)
-        if key == seen["key"] and not force:
+        items = {}
+        nid = [0]
+
+        def it(label=None, cb=None, check=None, children=None, sep=False):
+            nid[0] += 1
+            props = {}
+            if sep:
+                props["type"] = GLib.Variant("s", "separator")
+            else:
+                props["label"] = GLib.Variant("s", label)
+                props["enabled"] = GLib.Variant("b", True)
+            if check is not None:
+                props["toggle-type"] = GLib.Variant("s", "checkmark")
+                props["toggle-state"] = GLib.Variant("i", 1 if check else 0)
+            if children is not None:
+                props["children-display"] = GLib.Variant("s", "submenu")
+            items[nid[0]] = {"props": props, "cb": cb, "children": children or []}
+            return nid[0]
+
+        scenes = [it(f"Restore “{n}”", lambda n=n: spawn("--scene-restore", n)) for n in sorted(cfg["scenes"])]
+        if scenes:
+            scenes.append(it(sep=True))
+        scenes.append(it("Save current workspace", lambda: spawn("--scene-save-current")))
+        profs = [it("Automatic", lambda: set_override(""), check=not cfg["profile_override"])]
+        profs += [it(n, lambda n=n: set_override(n), check=cfg["profile_override"] == n) for n in sorted(cfg["profiles"])]
+        top = [it("Open Hyprsidius", lambda: spawn()), it(sep=True),
+               it("Save focused window layout", lambda: spawn("--save-active")),
+               it("Restore focused window layout", lambda: spawn("--apply-active")),
+               it("Scenes", children=scenes),
+               it(f"Profile: {active_profile(cfg) or 'none'}", children=profs),
+               it(sep=True),
+               it("Background service", toggle_service, check=bool(pid_alive())),
+               it("Hide tray icon", hide)]
+        items[0] = {"props": {"children-display": GLib.Variant("s", "submenu")}, "cb": None, "children": top}
+        st["items"] = items
+
+    def layout_of(i, depth=-1):
+        node = st["items"][i]
+        kids = [] if depth == 0 else [GLib.Variant("(ia{sv}av)", layout_of(c, depth - 1)) for c in node["children"]]
+        return (i, node["props"], kids)
+
+    # ---- D-Bus handlers
+    def item_get(_c, _s, _p, _i, prop):
+        ttip = GLib.Variant("(sa(iiay)ss)", ("hyprsidius", [], "Hyprsidius", "Window layouts, scenes and more"))
+        vals = {
+            "Category": GLib.Variant("s", "ApplicationStatus"), "Id": GLib.Variant("s", "hyprsidius"),
+            "Title": GLib.Variant("s", "Hyprsidius"), "Status": GLib.Variant("s", "Active"),
+            "WindowId": GLib.Variant("i", 0), "IconName": GLib.Variant("s", st["icon"]),
+            "IconThemePath": GLib.Variant("s", str(icons_dir)),
+            "IconPixmap": GLib.Variant("a(iiay)", st["pix"]),
+            "OverlayIconName": GLib.Variant("s", ""), "AttentionIconName": GLib.Variant("s", ""),
+            "ToolTip": ttip, "ItemIsMenu": GLib.Variant("b", False),
+            "Menu": GLib.Variant("o", "/MenuBar"),
+        }
+        return vals.get(prop)
+
+    def item_call(_c, _s, _p, _i, method, params, inv):
+        if method in ("Activate", "SecondaryActivate"):
+            spawn()
+        inv.return_value(None)
+
+    def menu_get(_c, _s, _p, _i, prop):
+        return {"Version": GLib.Variant("u", 3), "TextDirection": GLib.Variant("s", "ltr"),
+                "Status": GLib.Variant("s", "normal"), "IconThemePath": GLib.Variant("as", [])}.get(prop)
+
+    def menu_call(_c, _s, _p, _i, method, params, inv):
+        a = params.unpack()
+        if method == "GetLayout":
+            parent, depth = a[0], a[1]
+            if parent not in st["items"]:
+                parent = 0
+            inv.return_value(GLib.Variant("(u(ia{sv}av))", (st["rev"], layout_of(parent, depth))))
+        elif method == "GetGroupProperties":
+            ids = a[0] or list(st["items"])
+            inv.return_value(GLib.Variant("(a(ia{sv}))", ([(i, st["items"][i]["props"]) for i in ids
+                                                          if i in st["items"]],)))
+        elif method == "GetProperty":
+            v = st["items"].get(a[0], {}).get("props", {}).get(a[1])
+            inv.return_value(GLib.Variant("(v)", (v or GLib.Variant("s", ""),)))
+        elif method == "Event":
+            if a[1] == "clicked":
+                cb = st["items"].get(a[0], {}).get("cb")
+                if cb:
+                    GLib.idle_add(lambda: cb() or False)
+            inv.return_value(None)
+        elif method == "EventGroup":
+            for i, ev, _d, _t in a[0]:
+                cb = st["items"].get(i, {}).get("cb")
+                if ev == "clicked" and cb:
+                    GLib.idle_add(lambda cb=cb: cb() or False)
+            inv.return_value(GLib.Variant("(ai)", ([],)))
+        elif method == "AboutToShow":
+            inv.return_value(GLib.Variant("(b)", (False,)))
+        elif method == "AboutToShowGroup":
+            inv.return_value(GLib.Variant("(aiai)", ([], [])))
+        else:
+            inv.return_value(None)
+
+    item_node = Gio.DBusNodeInfo.new_for_xml(ITEM_XML)
+    menu_node = Gio.DBusNodeInfo.new_for_xml(MENU_XML)
+    bus.register_object("/StatusNotifierItem", item_node.interfaces[0], item_call, item_get, None)
+    bus.register_object("/MenuBar", menu_node.interfaces[0], menu_call, menu_get, None)
+    name = f"org.kde.StatusNotifierItem-{os.getpid()}-1"
+
+    def register(*_):
+        try:
+            bus.call_sync("org.kde.StatusNotifierWatcher", "/StatusNotifierWatcher", "org.kde.StatusNotifierWatcher",
+                          "RegisterStatusNotifierItem", GLib.Variant("(s)", (name,)), None, 0, 3000, None)
+        except Exception:
+            pass  # no tray in the bar yet; registered again when one appears
+
+    def rebuild(force=False):
+        cfg = load_config()
+        key = (CONFIG_FILE.stat().st_mtime if CONFIG_FILE.exists() else 0, bool(pid_alive()))
+        if key == st["key"] and not force:
             return True
-        seen["key"] = key
-        ind.set_icon_full(icon_name(cfg), "Hyprsidius")
-        menu = Gtk.Menu()
-        item(menu, "Open Hyprsidius", lambda: spawn())
-        menu.append(Gtk.SeparatorMenuItem())
-        item(menu, "Save focused window layout", lambda: spawn("--save-active"))
-        item(menu, "Restore focused window layout", lambda: spawn("--apply-active"))
-        sub = submenu(menu, "Scenes")
-        for name in sorted(cfg["scenes"]):
-            item(sub, f"Restore “{name}”", lambda n=name: spawn("--scene-restore", n))
-        if cfg["scenes"]:
-            sub.append(Gtk.SeparatorMenuItem())
-        item(sub, "Save current workspace", lambda: spawn("--scene-save-current"))
-        sub = submenu(menu, f"Profile: {active_profile(cfg) or 'none'}")
-        item(sub, "Automatic", lambda: set_override(""), check=not cfg["profile_override"])
-        for name in sorted(cfg["profiles"]):
-            item(sub, name, lambda n=name: set_override(n), check=cfg["profile_override"] == name)
-        menu.append(Gtk.SeparatorMenuItem())
-        item(menu, "Background service", toggle_service, check=running)
-        item(menu, "Hide tray icon", hide)
-        menu.show_all()
-        ind.set_menu(menu)
+        st["key"] = key
+        icon = tray_icon(cfg.get("tray_style"))
+        if icon != st["icon"]:
+            st["icon"] = icon
+            st["pix"] = _pixmaps(icons_dir / f"{icon}.svg")
+            bus.emit_signal(None, "/StatusNotifierItem", "org.kde.StatusNotifierItem", "NewIcon", None)
+        build_menu()
+        st["rev"] += 1
+        bus.emit_signal(None, "/MenuBar", "com.canonical.dbusmenu", "LayoutUpdated",
+                        GLib.Variant("(ui)", (st["rev"], 0)))
         return True
 
-    build()
-    GLib.timeout_add_seconds(2, build)
+    rebuild(True)
+    Gio.bus_own_name_on_connection(bus, name, Gio.BusNameOwnerFlags.NONE, None, None)
+    Gio.bus_watch_name_on_connection(bus, "org.kde.StatusNotifierWatcher", Gio.BusNameWatcherFlags.NONE,
+                                     lambda *a: register(), None)
+    GLib.timeout_add_seconds(2, rebuild)
     try:
-        Gtk.main()
+        loop.run()
     finally:
         try:
             if TRAY_PID_FILE.read_text() == str(os.getpid()):

@@ -7,7 +7,7 @@ set -e
 cd "$(dirname "$0")"
 
 sudo pacman -S --needed --noconfirm python python-gobject python-cairo gtk4 libadwaita \
-  libayatana-appindicator libnotify xorg-xrandr
+  libnotify xorg-xrandr
 
 APP="$HOME/.local/share/hyprsidius"
 BIN="$HOME/.local/bin/hyprsidius"

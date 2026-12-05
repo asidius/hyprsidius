@@ -1671,7 +1671,8 @@ class Window(Adw.ApplicationWindow):
             if self.tray_ok is None:
                 self.tray_ok = tray_available()
             if not self.tray_ok:
-                self.toast("Tray needs libayatana-appindicator: sudo pacman -S libayatana-appindicator")
+                self.tray_ok = None
+                self.toast("Your bar isn't showing a tray. Add Noctalia's Tray widget to the bar, then try again.")
                 return self._revert(row)
         c = load_config()
         c["tray"] = on

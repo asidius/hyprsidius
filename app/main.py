@@ -43,6 +43,15 @@ def main(argv):
         import core
         time.sleep(2)  # XWayland starts on demand; give it a moment at login
         return core.set_x11_primary()
+    if cmd == "--tray-on":
+        import core
+        if not core.tray_available():
+            return print("!! The tray still can't start. Send this to Claude.")
+        cfg = core.load_config()
+        cfg["tray"] = True
+        core.save_config(cfg)
+        core.start_tray()
+        return print(":: Tray icon is on")
     if cmd == "--post-app":
         import core
         core.sync_rules(core.load_config())  # add or drop app startup lines
