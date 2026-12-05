@@ -170,7 +170,7 @@ def build_page(win, page=None):
             now, _ = current(mimes)
             changed.append(f"{label}: {_label(app)}" + ("" if now == app.get_id() else " (another setting overrides it)"))
         win.toast("Saved " + "; ".join(changed) if changed else "Nothing changed")
-        GLib.idle_add(lambda: win.rebuild("defaults") or False)
+        GLib.idle_add(lambda: (win.rebuild("defaults"), False)[1])
     g.set_header_suffix(Gtk.Button(label="Save", css_classes=["suggested-action"], valign=Gtk.Align.CENTER))
     g.get_header_suffix().connect("clicked", lambda *_: save())
     page.add(g)

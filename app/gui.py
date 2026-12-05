@@ -626,7 +626,7 @@ class Window(Adw.ApplicationWindow):
 
         def work():
             v = update_available()
-            GLib.idle_add(lambda: self._update_result(v, quiet) or False)
+            GLib.idle_add(lambda: (self._update_result(v, quiet), False)[1])
         threading.Thread(target=work, daemon=True).start()
 
     def _update_result(self, v, quiet):
@@ -649,7 +649,7 @@ class Window(Adw.ApplicationWindow):
 
         def work():
             ok, msg = update_in_place()
-            GLib.idle_add(lambda: self._update_done(ok, msg) or False)
+            GLib.idle_add(lambda: (self._update_done(ok, msg), False)[1])
         threading.Thread(target=work, daemon=True).start()
 
     def _update_done(self, ok, msg):
@@ -711,7 +711,7 @@ class Window(Adw.ApplicationWindow):
         if msg:
             self.toast(msg + (" (Hyprland integration turned on)" if added else ""))
         for k in rebuild:
-            GLib.idle_add(lambda k=k: self.rebuild(k) or False)
+            GLib.idle_add(lambda k=k: (self.rebuild(k), False)[1])
 
     # ---- key recording for shortcut fields
     def record_into(self, row):
@@ -810,7 +810,7 @@ class Window(Adw.ApplicationWindow):
                     for line in s.makefile("r", errors="replace"):
                         if line.split(">>", 1)[0] in ("openwindow", "closewindow", "windowtitlev2",
                                                       "changefloatingmode", "movewindowv2"):
-                            GLib.idle_add(lambda: schedule() or False)
+                            GLib.idle_add(lambda: (schedule(), False)[1])
             except OSError:
                 pass
         threading.Thread(target=reader, daemon=True).start()
@@ -1436,7 +1436,7 @@ class Window(Adw.ApplicationWindow):
                 if i > 0:
                     label, names = choices[i - 1]
                     add_home(label.removesuffix(" (open now)"), names)
-                    GLib.idle_add(lambda: r.set_selected(0) or False)
+                    GLib.idle_add(lambda: (r.set_selected(0), False)[1])
             pick.connect("notify::selected", on_pick)
 
             def on_typed(r, *_a, add_home=add_home):
@@ -1641,7 +1641,7 @@ class Window(Adw.ApplicationWindow):
             self.cfg = load_config()
             ok = write_idle(self.cfg)
             self.toast("Lock and screen times saved" if ok else "Couldn't write Noctalia's settings")
-            GLib.idle_add(lambda: self.rebuild("power") or False)
+            GLib.idle_add(lambda: (self.rebuild("power"), False)[1])
         g.set_header_suffix(button("Save", save, "suggested-action"))
         page.add(g)
 
@@ -2167,7 +2167,7 @@ class Window(Adw.ApplicationWindow):
         if self._sync:
             return
         start_daemon() if row.get_active() else stop_daemon()
-        GLib.timeout_add(700, lambda: self.sync_switches() or False)
+        GLib.timeout_add(700, lambda: (self.sync_switches(), False)[1])
 
     def on_autostart(self, row, _):
         if self._sync:

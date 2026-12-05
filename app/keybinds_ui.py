@@ -169,7 +169,7 @@ class BindDialog(Adw.Dialog):
         cfg["keybinds"] = entries
         self.win.commit(cfg, "Keybinds applied", rebuild=("keybinds",))
         e = dict(self.e)
-        GLib.timeout_add(1500, lambda: verify(self.win, e) or False)
+        GLib.timeout_add(1500, lambda: (verify(self.win, e), False)[1])
         self.close()
 
 

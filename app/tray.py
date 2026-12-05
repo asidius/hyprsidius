@@ -105,7 +105,7 @@ def run_tray():
 
     def toggle_service():
         stop_daemon() if pid_alive() else start_daemon()
-        GLib.timeout_add(800, lambda: rebuild(True) or False)
+        GLib.timeout_add(800, lambda: (rebuild(True), False)[1])
 
     def hide():
         c = load_config()
@@ -216,13 +216,13 @@ def run_tray():
             if a[1] == "clicked":
                 cb = st["items"].get(a[0], {}).get("cb")
                 if cb:
-                    GLib.idle_add(lambda: cb() or False)
+                    GLib.idle_add(lambda: (cb(), False)[1])
             inv.return_value(None)
         elif method == "EventGroup":
             for i, ev, _d, _t in a[0]:
                 cb = st["items"].get(i, {}).get("cb")
                 if ev == "clicked" and cb:
-                    GLib.idle_add(lambda cb=cb: cb() or False)
+                    GLib.idle_add(lambda cb=cb: (cb(), False)[1])
             inv.return_value(GLib.Variant("(ai)", ([],)))
         elif method == "AboutToShow":
             inv.return_value(GLib.Variant("(b)", (False,)))
