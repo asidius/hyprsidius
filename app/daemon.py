@@ -58,6 +58,27 @@ def run_daemon():
         state["mon_timer"] = threading.Timer(1.0, check_profile)  # wait for the setup to settle
         state["mon_timer"].start()
 
+    floated = {}  # windows Hyprsidius floated because of their workspace: addr -> workspace
+
+    def on_move(addr, wsname):
+        """Float windows moved onto a float workspace; tile them again when they leave it."""
+        from wsbehave import float_workspaces, set_floating
+        conf = cfg()
+        fws = float_workspaces(conf)
+        c = find_client(addr)
+        if not c:
+            return
+        if wsname in fws and not c.get("floating"):
+            set_floating(addr, True)
+            floated[addr] = wsname
+            time.sleep(0.05)
+        elif wsname not in fws and addr in floated and c.get("floating"):
+            src = floated.pop(addr)
+            if conf["ws_behaviour"].get(src, {}).get("tile_back", True):
+                set_floating(addr, False)
+                return
+        handle(addr, False)
+
     def handle(addr, opened, retry=True):
         with lock:
             now = time.monotonic()
@@ -97,7 +118,10 @@ def run_daemon():
                 parts = data.split(",")
                 if ev == "openwindow":
                     opened = True
-                elif (ev == "changefloatingmode" and parts[-1] == "1") or ev == "movewindowv2":
+                elif ev == "movewindowv2":
+                    threading.Thread(target=on_move, args=("0x" + parts[0], parts[-1]), daemon=True).start()
+                    continue
+                elif ev == "changefloatingmode" and parts[-1] == "1":
                     opened = False
                 else:
                     continue

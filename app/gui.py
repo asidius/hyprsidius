@@ -465,6 +465,7 @@ class Window(Adw.ApplicationWindow):
                                     ("themes", "Themes", self.build_themes),
                                     ("appearance", "Borders and gaps", self.build_appearance),
                                     ("monitors", "Monitors", self.build_monitors),
+                                    ("wsbehave", "Workspaces", self.build_wsbehave),
                                     ("power", "Power", self.build_power),
                                     ("keybinds", "Keybinds", self.build_keybinds),
                                     ("settings", "Settings", self.build_settings)):
@@ -1010,6 +1011,94 @@ class Window(Adw.ApplicationWindow):
             self.commit(c, "Blur applied", rebuild=())
         g.set_header_suffix(button("Save", save, "suggested-action"))
         return g
+
+    # ---- workspaces page
+    def build_wsbehave(self):
+        from core import ws_sort_key
+        from wsbehave import LAYOUTS, current
+        page = Adw.PreferencesPage()
+        saved_all = self.cfg["ws_behaviour"]
+        extra = list(saved_all) + list(self.cfg["workspaces"]["map"])
+        cur, glob = current(extra)
+        top = Adw.PreferencesGroup(
+            title="Workspace behaviour",
+            description="How each workspace treats its windows. Each one starts from what it does now. "
+                        "Windows dragged onto a float workspace float, and tile again when they leave. "
+                        "Applies on Save.")
+        editors = {}
+
+        def save():
+            c = load_config()
+            wb = {}
+            for ws, (vals, base) in editors.items():
+                v = vals()
+                was_float = base["float"]
+                managed = (v["float"] != was_float or v["layout"] != "" or v["custom_gaps"]
+                           or (v["float"] and base.get("float_source") == "hyprsidius"))
+                v["tile"] = (not v["float"]) and was_float and base.get("float_source") == "config"
+                v["managed"] = managed
+                wb[ws] = v
+            c["ws_behaviour"] = {ws: v for ws, v in wb.items() if v["managed"]}
+            self.commit(c, "Workspace behaviour applied", rebuild=("wsbehave",))
+        top.set_header_suffix(button("Save", save, "suggested-action"))
+        page.add(top)
+
+        g = Adw.PreferencesGroup()
+        layout_opts = [""] + LAYOUTS
+        for ws in sorted(cur, key=ws_sort_key):
+            c = cur[ws]
+            sv = saved_all.get(ws, {})
+            base = dict(c)
+            if sv.get("managed") and sv.get("float"):
+                base["float_source"] = "hyprsidius"
+            float_now = sv.get("float", c["float"]) if sv.get("managed") else (c["float"] or c["looks_floating"])
+            bits = ["floats everything" + (" (your config)" if c["float_source"] == "config" else
+                                           " (every window here is floating)" if c["looks_floating"] and
+                                           not sv.get("managed") and not c["float"] else "")
+                    if float_now else "tiles windows",
+                    f"{c['layout']} layout", f"gaps {c['gaps_in']}/{c['gaps_out']}"]
+            if c["windows"]:
+                bits.append(f"{c['windows']} window{'s' if c['windows'] != 1 else ''} open"
+                            + (", all floating" if c["looks_floating"] else ""))
+            title = "Workspace “gaming”" if ws == "gaming" else f"Workspace {ws}"
+            row = Adw.ExpanderRow(title=esc(title), subtitle=esc("Now: " + ", ".join(bits)))
+            mode = combo("Windows", ["Tile", "Float everything"], 1 if float_now else 0)
+            back = switch("Tile again when moved out", sv.get("tile_back", True),
+                          "Windows that floated here go back to tiling on other workspaces")
+            lay_cur = sv.get("layout", c["layout"] if c["layout_from_rule"] else "")
+            lay = combo("Layout", [f"Same as everywhere ({glob['layout']})"] + LAYOUTS,
+                        layout_opts.index(lay_cur) if lay_cur in layout_opts else 0)
+            own = switch("Own gaps", sv.get("custom_gaps", False))
+            gi = spin("Gaps between windows", sv.get("gaps_in", c["gaps_in"]), 0, 60, 1)
+            go = spin("Gaps at screen edges", sv.get("gaps_out", c["gaps_out"]), 0, 100, 1)
+            for r in (mode, back, lay, own, gi, go):
+                row.add_row(r)
+            own.bind_property("active", gi, "sensitive", GObject.BindingFlags.SYNC_CREATE)
+            own.bind_property("active", go, "sensitive", GObject.BindingFlags.SYNC_CREATE)
+            back.set_sensitive(mode.get_selected() == 1)
+            mode.connect("notify::selected", lambda m, _p, b=back: b.set_sensitive(m.get_selected() == 1))
+
+            def vals(mode=mode, back=back, lay=lay, own=own, gi=gi, go=go):
+                return {"float": mode.get_selected() == 1, "tile_back": back.get_active(),
+                        "layout": layout_opts[lay.get_selected()], "custom_gaps": own.get_active(),
+                        "gaps_in": int(gi.get_value()), "gaps_out": int(go.get_value())}
+            editors[ws] = (vals, base)
+            g.add(row)
+        add = entry("Add a workspace by number or name")
+        add.set_show_apply_button(True)
+
+        def on_add(r):
+            name = r.get_text().strip().removeprefix("name:")
+            if name:
+                c = load_config()
+                c["ws_behaviour"].setdefault(name, {"managed": False})
+                save_config(c)
+                self.cfg = load_config()
+                self.rebuild("wsbehave")
+        add.connect("apply", on_add)
+        g.add(add)
+        page.add(g)
+        return page
 
     # ---- keybinds page
     def build_keybinds(self):

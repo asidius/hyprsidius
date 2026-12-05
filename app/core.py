@@ -14,7 +14,7 @@ import uuid
 from pathlib import Path
 
 APP_ID = "dev.ptdev.Hyprsidius"
-VERSION = "5.2.0"
+VERSION = "5.3.0"
 CONFIG_VERSION = 3  # bump with a migration in _migrate() whenever the settings format changes
 XDG_CONFIG = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
 RUNTIME = Path(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}")
@@ -174,6 +174,7 @@ def load_config():
     cfg.setdefault("tray", False)
     cfg.setdefault("programs", {})
     cfg.setdefault("keybinds", [])
+    cfg.setdefault("ws_behaviour", {})
     cfg["workspaces"] = {"managed": False, "map": {}, **cfg.get("workspaces", {})}
     cfg["version"] = max(ver, CONFIG_VERSION)  # never mark settings as older than they are
     return cfg
@@ -655,6 +656,12 @@ def build_lua(cfg, profile=None):
         for key, cmd in binds:
             out.append(f"pcall(hl.unbind, {lua_q(key.strip())})")
             out.append(f"pcall(hl.bind, {lua_q(key.strip())}, hl.dsp.exec_cmd({lua_q(cmd)}))")
+
+    # workspace behaviour: float everything, layout, gaps
+    from wsbehave import build as build_ws
+    wsb = build_ws(cfg["ws_behaviour"])
+    if wsb:
+        out += ["", "-- Workspace behaviour"] + wsb
 
     # your keybind changes: loaded last and each key freed first, so they beat every default
     from keybinds import build as build_keybinds
