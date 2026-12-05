@@ -92,8 +92,8 @@ def set_default(app, mimes):
             pass
 
 
-def build_page(win):
-    page = Adw.PreferencesPage()
+def build_page(win, page=None):
+    page = page or Adw.PreferencesPage()
     g = Adw.PreferencesGroup(
         title="Default apps",
         description="Which app opens links, folders and files. Each list shows the apps installed that can "

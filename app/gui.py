@@ -136,6 +136,8 @@ def app_icon(cls):
 def rule_summary(r):
     u = "%" if r["size_unit"] == "%" else ""
     bits = []
+    if r.get("mode"):
+        bits.append({"float": "floats", "tile": "tiles", "fullscreen": "fullscreen", "maximize": "maximized"}[r["mode"]])
     if r["title"]:
         bits.append(f"title has “{r['title']}”")
     if r["size"]:
@@ -194,6 +196,10 @@ class RuleEditor:
                              "Only use this rule with a certain monitor setup")
         self.title = entry("Only if window title contains (blank for any)", r["title"])
         self.ws = entry("Only on workspace (blank for any)", r["workspace"])
+        from core import MODES, MODE_LABELS
+        self._modes = MODES
+        self.mode = combo("Window mode", MODE_LABELS, MODES.index(r.get("mode", "")) if r.get("mode", "") in MODES else 0,
+                          "How the window opens. Floating also works on tiled workspaces.")
         self.on_open = switch("Apply when it opens", r["on_open"],
                               "Place the app as it launches, if it opens floating or on the set workspace")
 
@@ -218,7 +224,7 @@ class RuleEditor:
         self.border_size = spin("Border size", r["border_size"], 0, 20, 1)
         self.border_color = color_row("Border colour", r["border_color"])
 
-        for row in (self.enabled, self.profile, self.title, self.ws, self.on_open, self.size,
+        for row in (self.enabled, self.mode, self.profile, self.title, self.ws, self.on_open, self.size,
                     self.size_unit, self.w, self.h, self.pos, self.anchor, self.pos_unit, self.x,
                     self.y, self.pin, self.opacity, self.no_anim, self.border, self.border_size,
                     self.border_color):
@@ -230,6 +236,19 @@ class RuleEditor:
             self.border.bind_property("active", row, "sensitive", GObject.BindingFlags.SYNC_CREATE)
         self.pos.connect("notify::selected", lambda *_: self._pos_sensitive())
         self._pos_sensitive()
+
+        def mode_changed(*_):
+            free = self._modes[self.mode.get_selected()] in ("", "float")
+            for row in (self.size, self.pos, self.pin):
+                row.set_sensitive(free)
+            if free:
+                self._pos_sensitive()
+                self.size.notify("active")
+            else:
+                for row in (self.size_unit, self.w, self.h, self.anchor, self.pos_unit, self.x, self.y):
+                    row.set_sensitive(False)
+        self.mode.connect("notify::selected", mode_changed)
+        mode_changed()
         self.size_unit.connect("notify::selected", lambda *_: self._convert_size())
         self.pos_unit.connect("notify::selected", lambda *_: self._convert_pos())
         self._last_size_unit = r["size_unit"]
@@ -307,6 +326,7 @@ class RuleEditor:
         r = dict(self.r)
         r.update({
             "enabled": self.enabled.get_active(), "profile": self.profiles[self.profile.get_selected()],
+            "mode": self._modes[self.mode.get_selected()],
             "title": self.title.get_text().strip(), "workspace": self.ws.get_text().strip(),
             "on_open": self.on_open.get_active(), "size": self.size.get_active(), "size_unit": su,
             "width": num(self.w, su), "height": num(self.h, su),
@@ -380,6 +400,20 @@ class AppDialog(Adw.Dialog):
             description="Rules are checked top to bottom and the first one that fits a window is used. "
                         "Add more rules to treat windows with different titles differently.")
         page.add(intro)
+        live = [c for c in get_clients() if c.get("class") == self.cls] or list(self.wins)
+        if live:
+            wg = Adw.PreferencesGroup(
+                title="Windows open now",
+                description="Popups and extra windows (a sign-in window, Steam's settings) belong to the same "
+                            "app. Give one its own rule; it goes first so it wins over the app's main rule.")
+            for w in live:
+                t = (w.get("title") or "").strip() or "(no title)"
+                row = Adw.ActionRow(title=esc(t[:90]),
+                                    subtitle=f"{w['size'][0]} × {w['size'][1]}, "
+                                             f"{'floating' if w.get('floating') else 'tiled'}")
+                row.add_suffix(button("Rule for this window", lambda w=w: self.add_window_rule(w)))
+                wg.add(row)
+            page.add(wg)
         self.editors = []
         for i, r in enumerate(self.rules):
             e = RuleEditor(self, r, i, self.wins)
@@ -389,6 +423,21 @@ class AppDialog(Adw.Dialog):
         g.add(button_row(button("Add rule", self.add_rule)))
         page.add(g)
         self.holder.set_child(page)
+
+    def add_window_rule(self, w):
+        """A rule matched by this window's title, placed first so it beats the app's general rule."""
+        self.collect()
+        title = (w.get("title") or "").strip()
+        parts = [p.strip() for p in re.split(r" [-—–|] ", title) if p.strip()]
+        if len(parts) > 1 and self.cls.split(".")[-1].lower() in parts[-1].lower():
+            parts = parts[:-1]  # drop a trailing "- Helium" style app name
+        base = normalize({"class": self.cls, "title": " - ".join(parts) or title, "mode": "float",
+                          "on_open": True, "position": "center"})
+        base.update(capture(w, base))
+        base["position"] = "center"
+        self.rules.insert(0, base)
+        self.build()
+        self.win.toast("Added a rule for that window at the top. Adjust it, then press Save.")
 
     def add_rule(self):
         self.collect()
@@ -460,16 +509,13 @@ class Window(Adw.ApplicationWindow):
         self.pages = {}
         for key, title, builder in (("windows", "Windows", self.build_windows),
                                     ("scenes", "Scenes", self.build_scenes),
-                                    ("profiles", "Profiles", self.build_profiles),
-                                    ("apps", "Apps", self.build_apps),
-                                    ("themes", "Themes", self.build_themes),
-                                    ("appearance", "Borders and gaps", self.build_appearance),
-                                    ("monitors", "Monitors", self.build_monitors),
                                     ("wsbehave", "Workspaces", self.build_wsbehave),
-                                    ("mouse", "Mouse and focus", self.build_mouse),
-                                    ("defaults", "Default apps", self.build_defaults),
-                                    ("power", "Power", self.build_power),
+                                    ("monitors", "Monitors", self.build_monitors_all),
+                                    ("look", "Look", self.build_look),
+                                    ("apps", "Apps", self.build_apps_all),
                                     ("keybinds", "Keybinds", self.build_keybinds),
+                                    ("mouse", "Mouse and focus", self.build_mouse),
+                                    ("power", "Power", self.build_power),
                                     ("settings", "Settings", self.build_settings)):
             holder = Adw.Bin()
             self.stack.add_titled(holder, key, title)
@@ -511,7 +557,10 @@ class Window(Adw.ApplicationWindow):
     def toast(self, msg):
         self.toasts.add_toast(Adw.Toast(title=esc(msg), timeout=3))
 
+    ALIASES = {"themes": "look", "appearance": "look", "defaults": "apps", "profiles": "monitors"}
+
     def rebuild(self, key):
+        key = self.ALIASES.get(key, key)
         holder, builder = self.pages[key]
         holder.set_child(builder())
 
@@ -526,7 +575,7 @@ class Window(Adw.ApplicationWindow):
             self.rebuild("windows")
             if getattr(self, "_job", False):  # back from an install window: show the new state
                 self._job = False
-                for k in ("apps", "themes", "appearance"):
+                for k in ("apps", "look"):
                     self.rebuild(k)
 
     def commit(self, cfg, msg=None, rebuild=("windows",)):
@@ -569,8 +618,8 @@ class Window(Adw.ApplicationWindow):
         return row
 
     # ---- windows page
-    def build_windows(self):
-        page = Adw.PreferencesPage()
+    def build_windows(self, page=None):
+        page = page or Adw.PreferencesPage()
         cfg = self.cfg
         by_cls = {}
         for c in get_clients():
@@ -646,8 +695,8 @@ class Window(Adw.ApplicationWindow):
         return g
 
     # ---- scenes page
-    def build_scenes(self):
-        page = Adw.PreferencesPage()
+    def build_scenes(self, page=None):
+        page = page or Adw.PreferencesPage()
         cfg = self.cfg
         wss = sorted({(w.get("name") or str(w.get("id"))) for w in hypr_json("workspaces")
                       if (w.get("id") or 0) > 0}, key=lambda s: (not s.isdigit(), int(s) if s.isdigit() else 0, s))
@@ -711,8 +760,8 @@ class Window(Adw.ApplicationWindow):
         return page
 
     # ---- profiles page
-    def build_profiles(self):
-        page = Adw.PreferencesPage()
+    def build_profiles(self, page=None):
+        page = page or Adw.PreferencesPage()
         cfg = self.cfg
         names = current_monitor_names()
         g = Adw.PreferencesGroup(
@@ -770,8 +819,8 @@ class Window(Adw.ApplicationWindow):
         return page
 
     # ---- apps page
-    def build_apps(self):
-        page = Adw.PreferencesPage()
+    def build_apps(self, page=None):
+        page = page or Adw.PreferencesPage()
         intro = Adw.PreferencesGroup(
             description="One-click installs. Packages come from the official repos with pacman whenever "
                         "they're there; the AUR is only used for packages the repos don't have.")
@@ -855,6 +904,20 @@ class Window(Adw.ApplicationWindow):
         head.set_subtitle(f"Installed, version {esc(app_version(a) or '?')}" if inst
                           else f"Not installed · will install from the {where}")
         g.add(head)
+        if inst and a["id"] == "cachy-update":
+            from core import cachy_update_tray_ok, cachy_update_fix_job
+            if not cachy_update_tray_ok():
+                warn = Adw.ActionRow(title="Clicking its tray icon won't open a terminal",
+                                     subtitle="It needs xdg-terminal-exec and a terminal set for it (kitty).")
+                warn.add_prefix(Gtk.Image.new_from_icon_name("dialog-warning-symbolic"))
+
+                def fix():
+                    if not cachy_update_fix_job():
+                        return self.toast("No terminal found. Install kitty or foot.")
+                    self._job = True
+                    self.toast("Fixing in a terminal window")
+                warn.add_suffix(button("Fix", fix, "suggested-action"))
+                g.add(warn)
         prog = self.cfg["programs"].get(a["id"], {})
         auto = None
         if a.get("autostart"):
@@ -883,8 +946,8 @@ class Window(Adw.ApplicationWindow):
         return g
 
     # ---- themes page
-    def build_themes(self):
-        page = Adw.PreferencesPage()
+    def build_themes(self, page=None):
+        page = page or Adw.PreferencesPage()
         for t in THEMES:
             prev = t["dir"] / t["preview"]
             if prev.exists():
@@ -945,8 +1008,8 @@ class Window(Adw.ApplicationWindow):
         return g
 
     # ---- appearance page
-    def build_appearance(self):
-        page = Adw.PreferencesPage()
+    def build_appearance(self, page=None):
+        page = page or Adw.PreferencesPage()
         a = self.cfg["appearance"]
         theme = installed_theme()
         if theme and not a["enabled"]:
@@ -1015,10 +1078,10 @@ class Window(Adw.ApplicationWindow):
         return g
 
     # ---- workspaces page
-    def build_wsbehave(self):
+    def build_wsbehave(self, page=None):
         from core import ws_sort_key
         from wsbehave import LAYOUTS, current, effective_homes, home_key, class_regex
-        page = Adw.PreferencesPage()
+        page = page or Adw.PreferencesPage()
         saved_all = self.cfg["ws_behaviour"]
         homes = effective_homes(self.cfg)
         extra = list(saved_all) + list(self.cfg["workspaces"]["map"]) + [h["workspace"] for h in homes]
@@ -1050,12 +1113,18 @@ class Window(Adw.ApplicationWindow):
             for k, h in pending.items():
                 homes_cfg[k] = h
             c["app_homes"] = list(homes_cfg.values())
-            self.commit(c, "Workspace behaviour applied", rebuild=("wsbehave",))
+            if getattr(self, "ws_values", None):
+                c.update(self.ws_values())
+            self.commit(c, "Workspaces applied", rebuild=("wsbehave",))
+            place_workspaces(load_config())
             move_open_windows(list(pending.values()))  # apps already open go there now too
         top.set_header_suffix(button("Save", save, "suggested-action"))
         page.add(top)
+        mon_names = [m["name"] for m in hypr_json("monitors") if not m.get("disabled")]
+        if mon_names:
+            page.add(self.workspace_group(mon_names))
 
-        g = Adw.PreferencesGroup()
+        g = Adw.PreferencesGroup(title="Each workspace")
         layout_opts = [""] + LAYOUTS
         for ws in sorted(cur, key=ws_sort_key):
             c = cur[ws]
@@ -1173,9 +1242,9 @@ class Window(Adw.ApplicationWindow):
         return build_page(self)
 
     # ---- mouse page
-    def build_mouse(self):
+    def build_mouse(self, page=None):
         from mouse import OPTIONS, current
-        page = Adw.PreferencesPage()
+        page = page or Adw.PreferencesPage()
         m = self.cfg["mouse"]
         vals = {**current(), **({k: v for k, v in m.items() if k != "managed"} if m.get("managed") else {})}
         g = Adw.PreferencesGroup(
@@ -1217,15 +1286,89 @@ class Window(Adw.ApplicationWindow):
         page.add(g)
         return page
 
+    # ---- combined pages
+    def build_look(self):
+        page = Adw.PreferencesPage()
+        self.build_themes(page)
+        self.build_appearance(page)
+        page.add(self.glass_group())
+        return page
+
+    def build_apps_all(self):
+        page = Adw.PreferencesPage()
+        self.build_apps(page)
+        from defaults_ui import build_page
+        build_page(self, page)
+        return page
+
+    def build_monitors_all(self):
+        page = Adw.PreferencesPage()
+        self.build_monitors(page)
+        page.add(self.hdr_group())
+        self.build_profiles(page)
+        return page
+
+    def hdr_group(self):
+        from wsbehave import _opt
+        h = self.cfg.get("hdr", {})
+        cur = h.get("auto") if h.get("managed") else _opt("misc:cm_auto_hdr")
+        try:
+            cur = int(cur)
+        except (TypeError, ValueError):
+            cur = 1
+        g = Adw.PreferencesGroup(
+            title="HDR",
+            description="Hyprland can switch a monitor into HDR when a fullscreen app plays HDR video. On screens "
+                        "with weak HDR this looks washed out and blanks the screen for a moment when switching.")
+        row = combo("Switch to HDR for fullscreen HDR video", ["Never", "Yes", "Yes, using the monitor's own HDR data"],
+                    cur if 0 <= cur <= 2 else 1,
+                    ("Your setting from Hyprsidius" if h.get("managed") else "Hyprland's current setting"))
+
+        def save():
+            c = load_config()
+            c["hdr"] = {"managed": True, "auto": row.get_selected()}
+            self.commit(c, "HDR setting applied", rebuild=())
+        g.set_header_suffix(button("Save", save, "suggested-action"))
+        g.add(row)
+        return g
+
+    def glass_group(self):
+        g = Adw.PreferencesGroup(title="Hyprsidius window", description="How this app's own window looks.")
+        gmodes = ["theme", "on", "off"]
+        gcur = self.cfg.get("glass", "theme")
+        self.glass_row = combo("Glass background",
+                               ["Follow the theme", "On", "Off"], gmodes.index(gcur) if gcur in gmodes else 0,
+                               "See-through window so Hyprland's blur shows behind it. "
+                               "Follow the theme turns it on when Noir Glass is installed.")
+
+        def on_glass(*_):
+            c = load_config()
+            c["glass"] = gmodes[self.glass_row.get_selected()]
+            save_config(c)
+            apply_glass()
+        self.glass_row.connect("notify::selected", on_glass)
+        self.glass_amt = spin("Glass opacity", self.cfg.get("glass_opacity", 0.55), 0.15, 0.95, 0.05, 2,
+                              "Lower shows more of the blur behind the window")
+
+        def on_amt(*_):
+            c = load_config()
+            c["glass_opacity"] = round(self.glass_amt.get_value(), 2)
+            save_config(c)
+            apply_glass()
+        self.glass_amt.connect("notify::value", on_amt)
+        g.add(self.glass_row)
+        g.add(self.glass_amt)
+        return g
+
     # ---- keybinds page
     def build_keybinds(self):
         from keybinds_ui import build_page
         return build_page(self)
 
     # ---- power page
-    def build_power(self):
+    def build_power(self, page=None):
         from core import idle_defaults, noctalia_state_overrides, clear_noctalia_state_idle
-        page = Adw.PreferencesPage()
+        page = page or Adw.PreferencesPage()
         d = idle_defaults(self.cfg)
         g = Adw.PreferencesGroup(
             title="Lock and screen",
@@ -1274,8 +1417,8 @@ class Window(Adw.ApplicationWindow):
         return page
 
     # ---- monitors page
-    def build_monitors(self):
-        page = Adw.PreferencesPage()
+    def build_monitors(self, page=None):
+        page = page or Adw.PreferencesPage()
         self.mon_editors = []
         mons = hypr_json("monitors all")
         if not mons:
@@ -1291,7 +1434,6 @@ class Window(Adw.ApplicationWindow):
         self.mon_refs = {}
         groups = [self.monitor_group(m) for m in mons]
         page.add(self.layout_group(mons))
-        page.add(self.workspace_group([m["name"] for m in mons if not m.get("disabled")]))
         for g in groups:
             page.add(g)
         return page
@@ -1376,8 +1518,7 @@ class Window(Adw.ApplicationWindow):
         gaps = canvas.gaps()
         if gaps:
             changed()
-        self.layout_values = lambda: {"primary_monitor": canvas.primary, "primary_ws1": ws1.get_active(),
-                                       **(self.ws_values() if getattr(self, "ws_values", None) else {})}
+        self.layout_values = lambda: {"primary_monitor": canvas.primary, "primary_ws1": ws1.get_active()}
         self.current_primary = lambda: canvas.primary
         return g
 
@@ -1385,14 +1526,14 @@ class Window(Adw.ApplicationWindow):
         from core import DEFAULT_WORKSPACES, noirglass_workspaces, ws_sort_key
         w = self.cfg["workspaces"]
         g = Adw.PreferencesGroup(
-            title="Workspaces",
+            title="Which monitor",
             description="Choose which monitor each workspace lives on. This overrides the theme, and "
-                        "existing workspaces move over as soon as you save.")
+                        "existing workspaces move over as soon as you press Save above.")
         managed = switch("Manage workspace placement", w["managed"])
         g.add(managed)
         all_ws = sorted(set(DEFAULT_WORKSPACES) | set(w["map"]), key=ws_sort_key)
         rows = {}
-        prim = self.current_primary() if getattr(self, "current_primary", None) else (names[0] if names else "")
+        prim = self.cfg.get("primary_monitor") or (names[0] if names else "")
         start = w["map"] if w["map"] else noirglass_workspaces(prim, names)
         for ws in all_ws:
             cur = start.get(ws, prim)
@@ -1403,7 +1544,7 @@ class Window(Adw.ApplicationWindow):
             g.add(r)
 
         def noir():
-            lay = noirglass_workspaces(self.current_primary(), names)
+            lay = noirglass_workspaces(load_config().get("primary_monitor") or (names[0] if names else ""), names)
             for ws, r in rows.items():
                 if ws in lay and lay[ws] in names:
                     r.set_selected(names.index(lay[ws]))
@@ -1534,8 +1675,8 @@ class Window(Adw.ApplicationWindow):
         dlg.present(self)
 
     # ---- settings page
-    def build_settings(self):
-        page = Adw.PreferencesPage()
+    def build_settings(self, page=None):
+        page = page or Adw.PreferencesPage()
         g = Adw.PreferencesGroup(title="Service")
         self.svc_row = switch("Background service", False,
                               "Applies layouts when apps float, move workspace or open")
@@ -1579,30 +1720,7 @@ class Window(Adw.ApplicationWindow):
             show_preview()
         self.tray_style.connect("notify::selected", on_style)
         self.tray_row.bind_property("active", self.tray_style, "sensitive", GObject.BindingFlags.SYNC_CREATE)
-        gmodes = ["theme", "on", "off"]
-        gcur = self.cfg.get("glass", "theme")
-        self.glass_row = combo("Glass background",
-                               ["Follow the theme", "On", "Off"], gmodes.index(gcur) if gcur in gmodes else 0,
-                               "See-through window so Hyprland's blur shows behind it. "
-                               "Follow the theme turns it on when Noir Glass is installed.")
-
-        def on_glass(*_):
-            c = load_config()
-            c["glass"] = gmodes[self.glass_row.get_selected()]
-            save_config(c)
-            apply_glass()
-        self.glass_row.connect("notify::selected", on_glass)
-        self.glass_amt = spin("Glass opacity", self.cfg.get("glass_opacity", 0.55), 0.15, 0.95, 0.05, 2,
-                              "Lower shows more of the blur behind the window")
-
-        def on_amt(*_):
-            c = load_config()
-            c["glass_opacity"] = round(self.glass_amt.get_value(), 2)
-            save_config(c)
-            apply_glass()
-        self.glass_amt.connect("notify::value", on_amt)
-        for r in (self.svc_row, self.auto_row, self.native_row, self.tray_row, self.tray_style, self.glass_row,
-                  self.glass_amt):
+        for r in (self.svc_row, self.auto_row, self.native_row, self.tray_row, self.tray_style):
             g.add(r)
         page.add(g)
 
@@ -1625,6 +1743,14 @@ class Window(Adw.ApplicationWindow):
         g.set_header_suffix(button("Save", save, "suggested-action"))
         page.add(g)
 
+        bg = Adw.PreferencesGroup(
+            title="Back up and restore",
+            description="Export everything Hyprsidius manages (window rules, scenes, monitors, workspaces, "
+                        "keybinds, looks, power, mouse) plus your default apps to one file, then import it on "
+                        "another setup. Importing keeps a backup of what it replaces.")
+        bg.add(button_row(button("Import…", self.do_import), button("Export…", self.do_export, "suggested-action")))
+        page.add(bg)
+
         g = Adw.PreferencesGroup(title="About")
         about = Adw.ActionRow(title="Hyprsidius", subtitle=f"Version {VERSION} · github.com/asidius/hyprsidius")
         about.add_suffix(button("Check for updates", lambda: self.check_updates()))
@@ -1638,6 +1764,51 @@ class Window(Adw.ApplicationWindow):
         page.add(g)
         self.sync_switches()
         return page
+
+    def do_export(self):
+        import datetime
+        dlg = Gtk.FileDialog(title="Export Hyprsidius settings",
+                             initial_name=f"hyprsidius-settings-{datetime.date.today()}.json")
+
+        def done(d, res):
+            try:
+                f = d.save_finish(res)
+            except GLib.Error:
+                return
+            from core import export_bundle
+            try:
+                export_bundle(f.get_path())
+                self.toast(f"Exported to {f.get_basename()}")
+            except OSError as e:
+                self.toast(f"Couldn't export: {e.strerror}")
+        dlg.save(self, None, done)
+
+    def do_import(self):
+        dlg = Gtk.FileDialog(title="Import Hyprsidius settings")
+        filt = Gtk.FileFilter(name="Hyprsidius settings")
+        filt.add_pattern("*.json")
+        store = Gio.ListStore.new(Gtk.FileFilter)
+        store.append(filt)
+        dlg.set_filters(store)
+
+        def done(d, res):
+            try:
+                f = d.open_finish(res)
+            except GLib.Error:
+                return
+            from core import import_bundle
+            try:
+                s = import_bundle(f.get_path())
+            except (OSError, ValueError) as e:
+                return self.toast(f"Couldn't import: {getattr(e, 'strerror', None) or e}")
+            self.commit(load_config(), None, rebuild=())
+            self.refresh_all()
+            msg = (f"Imported {s['rules']} window rules, {s['scenes']} scenes, {s['keybinds']} keybinds and "
+                   f"{s['defaults']} default apps")
+            if s["skipped_apps"]:
+                msg += f" · not installed here: {', '.join(x.removesuffix('.desktop') for x in s['skipped_apps'][:4])}"
+            self.toast(msg)
+        dlg.open(self, None, done)
 
     def sync_switches(self):
         if not hasattr(self, "svc_row"):

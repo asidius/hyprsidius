@@ -85,12 +85,15 @@ def run_daemon():
             if now - state["recent"].get(addr, 0) < 0.3:
                 return
             c = find_client(addr)
-            if not c or not c.get("floating"):
-                if opened and retry and c:  # a float rule may land a moment later
-                    threading.Timer(0.15, handle, (addr, opened, False)).start()
+            if not c:
                 return
             conf = cfg()
             rule = match_rule(conf, c, opened, state["profile"])
+            if not c.get("floating") and not (opened and rule and rule.get("mode") in ("float", "tile",
+                                                                                    "fullscreen", "maximize")):
+                if opened and retry:  # a float rule may land a moment later
+                    threading.Timer(0.15, handle, (addr, opened, False)).start()
+                return
             if not rule:
                 if opened and retry:  # titles are often set just after opening
                     threading.Timer(0.25, handle, (addr, opened, False)).start()

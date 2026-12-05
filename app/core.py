@@ -14,7 +14,7 @@ import uuid
 from pathlib import Path
 
 APP_ID = "dev.ptdev.Hyprsidius"
-VERSION = "5.6.2"
+VERSION = "5.7.0"
 CONFIG_VERSION = 3  # bump with a migration in _migrate() whenever the settings format changes
 XDG_CONFIG = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
 RUNTIME = Path(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}")
@@ -42,6 +42,8 @@ OLD_RULES_FILE = HYPR_DIR / "hypr-floatsize-rules.lua"
 OLD_PID_FILE = RUNTIME / "hypr-floatsize.pid"
 OLD_TRAY_PID_FILE = RUNTIME / "hypr-floatsize-tray.pid"
 
+MODES = ["", "float", "tile", "fullscreen", "maximize"]
+MODE_LABELS = ["Leave as it opens", "Floating", "Tiled", "Fullscreen", "Maximized"]
 POSITIONS = ["center", "saved", "none"]
 POSITION_LABELS = ["Center on screen", "Saved position", "Don't move"]
 ANCHORS = ["top-left", "top-right", "bottom-left", "bottom-right"]
@@ -58,7 +60,7 @@ def command(*args):
 
 # ---------------------------------------------------------------- config
 RULE_DEFAULTS = {
-    "enabled": True, "class": "", "profile": "", "title": "", "workspace": "",
+    "enabled": True, "class": "", "profile": "", "title": "", "workspace": "", "mode": "",
     "on_open": False, "size": True, "size_unit": "px", "width": 1200, "height": 800,
     "position": "center", "anchor": "top-left", "pos_unit": "px", "x": 0, "y": 0,
     "monitor": None, "pin": False, "opacity": 1.0, "no_anim": False,
@@ -389,6 +391,18 @@ def apply_rule(addr, rule, make_float=False, focus=False, client=None):
     mons = hypr_json("monitors")
     tw, th, lx, ly, ox, oy = target(c, r, mons)
     pairs = []
+    mode = r.get("mode") or ""
+    if mode == "tile":
+        if c.get("floating"):
+            dispatch_many([(f"settiled {t}", f'hl.dsp.window.float({{ action = "toggle", {lw} }})')])
+        return
+    if mode in ("fullscreen", "maximize"):
+        if not c.get("fullscreen"):
+            m = 0 if mode == "fullscreen" else 1
+            dispatch_many([(f"fullscreen {m},{t}", f"hl.dsp.window.fullscreen({{ mode = {m}, {lw} }})")])
+        return
+    if mode == "float":
+        make_float = True
     if make_float and not c.get("floating"):
         pairs.append((f"setfloating {t}", f'hl.dsp.window.float({{ action = "toggle", {lw} }})'))
     if r["size"]:
@@ -595,6 +609,10 @@ def build_lua(cfg, profile=None):
         out.append(f'pcall(hl.on, "hyprland.start", function() hl.exec_cmd({lua_q(command("--place-workspaces", "--login"))}) end)')
         out.append("")
 
+    # HDR switching for fullscreen HDR video
+    if cfg.get("hdr", {}).get("managed"):
+        out += ["-- HDR", f"pcall(hl.config, {{ misc = {{ cm_auto_hdr = {int(cfg['hdr'].get('auto', 1))} }} }})", ""]
+
     # mouse and focus
     from mouse import build as build_mouse
     mo = build_mouse(cfg["mouse"])
@@ -632,9 +650,14 @@ def build_lua(cfg, profile=None):
         if not r["enabled"] or not rule_in_profile(r, profile):
             continue
         name = lua_q(f"hyprsidius-{r['id']}")
-        if r["on_open"] and (r["size"] or r["position"] != "none" or r["pin"]):
+        mode = r.get("mode") or ""
+        if mode in MODES[1:]:  # how the window opens: floating, tiled, fullscreen or maximized
+            out.append(f"pcall(hl.window_rule, {{ name = {lua_q('hyprsidius-' + r['id'] + '-mode')}, "
+                       f"match = {_match(r)}, {mode} = true }})")
+        if r["on_open"] and mode in ("", "float") and (r["size"] or r["position"] != "none" or r["pin"]):
             ws = str(r["workspace"]).strip()
-            eff = ["float = true"] if ws else []
+            floaty = bool(ws) or mode == "float"
+            eff = ["float = true"] if floaty else []
             if r["size"]:
                 eff.append(f"size = {_size_expr(r)}")
             if r["position"] == "center":
@@ -644,7 +667,7 @@ def build_lua(cfg, profile=None):
             if r["pin"]:
                 eff.append("pin = true")
             out.append(f"pcall(hl.window_rule, {{ name = {name}, match = "
-                       f"{_match(r, None if ws else True)}, {', '.join(eff)} }})")
+                       f"{_match(r, None if floaty else True)}, {', '.join(eff)} }})")
         # dynamic extras, one rule each so an unsupported option can't break the others
         extras = []
         if float(r["opacity"]) < 1:
@@ -906,7 +929,8 @@ APPS = [{
     "icon": "system-software-update",
     "summary": "CachyOS's update notifier: a tray icon that shows when repo and AUR updates are ready "
                "and installs them with a click, with pre and post update checks.",
-    "post": ["cachy-update --check --enable", "cachy-update --tray --enable"],
+    "extra_pkgs": ["xdg-terminal-exec"],  # its tray opens updates in a terminal through this
+    "post": ["cachy-update --check --enable", "cachy-update --tray --enable", "TERMINAL_LIST"],
     "run": "cachy-update --tray",
     "autostart": "sleep 3 && cachy-update --tray",
     "autostart_label": "Start its tray icon with Hyprland",
@@ -1029,9 +1053,13 @@ def apps_job(apps, action):
     """Install or remove several apps in one terminal window, with one password prompt."""
     _PKG_CACHE["t"] = 0  # re-check after the window closes
     if action == "install":
-        steps = [install_script([a["pkg"] for a in apps])]
+        pkgs = []
         for a in apps:
-            steps += [f"{c} || true" for c in a.get("post", [])]
+            pkgs += [a["pkg"], *a.get("extra_pkgs", [])]
+        steps = [install_script(pkgs)]
+        for a in apps:
+            steps += [(command("--ensure-terminal-list") if c == "TERMINAL_LIST" else c) + " || true"
+                      for c in a.get("post", [])]
             if a.get("run"):
                 steps.append(f"(setsid -f {a['run']} >/dev/null 2>&1 || true)")
     else:
@@ -1279,3 +1307,116 @@ def desktop_command(app):
     """The command an installed app's launcher runs, without the %u/%f placeholders."""
     cmd = app.get_commandline() or ""
     return re.sub(r"\s+%[fFuUdDnNickvm]", "", cmd).strip()
+
+
+# ---------------------------------------------------------------- terminal for apps that open one (cachy-update)
+TERMINAL_PREFERENCE = ["kitty.desktop", "foot.desktop", "Alacritty.desktop", "org.wezfurlong.wezterm.desktop",
+                       "com.mitchellh.ghostty.desktop", "org.kde.konsole.desktop"]
+
+
+def terminal_list_ok():
+    f = XDG_CONFIG / "xdg-terminals.list"
+    try:
+        return any(l.strip() and not l.strip().startswith("#") for l in f.read_text().splitlines())
+    except OSError:
+        return False
+
+
+def ensure_terminal_list():
+    """Make sure ~/.config/xdg-terminals.list names a terminal, so apps that open one (cachy-update) can."""
+    if terminal_list_ok():
+        return True
+    from gi.repository import Gio
+    installed = {a.get_id() for a in Gio.AppInfo.get_all()}
+    pick = next((t for t in TERMINAL_PREFERENCE if t in installed), None)
+    if not pick:
+        pick = next((a.get_id() for a in Gio.AppInfo.get_all() if isinstance(a, Gio.DesktopAppInfo)
+                     and "TerminalEmulator" in (a.get_categories() or "")), None)
+    if not pick:
+        return False
+    f = XDG_CONFIG / "xdg-terminals.list"
+    f.parent.mkdir(parents=True, exist_ok=True)
+    f.write_text(pick + "\n")
+    return True
+
+
+def cachy_update_tray_ok():
+    """cachy-update's tray click needs xdg-terminal-exec and a terminal set for it."""
+    return bool(shutil.which("xdg-terminal-exec")) and terminal_list_ok()
+
+
+def cachy_update_fix_job():
+    body = ("(\n" + install_script(["xdg-terminal-exec"]) + "\n) && " + command("--ensure-terminal-list")
+            + " && echo && echo ':: Done. Click the cachy-update tray icon again.' || echo '!! Something failed, see above'; "
+            "echo; read -r -p 'Press Enter to close. ' _")
+    return run_in_terminal(body)
+
+
+# ---------------------------------------------------------------- export and import
+MIMEAPPS = XDG_CONFIG / "mimeapps.list"
+
+
+def _ini(path):
+    import configparser
+    cp = configparser.ConfigParser(interpolation=None, strict=False)
+    cp.optionxform = str
+    try:
+        cp.read(path)
+    except Exception:
+        pass
+    return cp
+
+
+def export_bundle(path):
+    """Everything Hyprsidius manages, in one file you can import on another setup."""
+    import datetime
+    cp = _ini(MIMEAPPS)
+    defaults = dict(cp["Default Applications"]) if cp.has_section("Default Applications") else {}
+    try:
+        terminals = [l.strip() for l in (XDG_CONFIG / "xdg-terminals.list").read_text().splitlines() if l.strip()]
+    except OSError:
+        terminals = []
+    data = {"hyprsidius_export": 1, "app_version": VERSION,
+            "exported": datetime.datetime.now().isoformat(timespec="seconds"),
+            "settings": load_config(), "default_apps": defaults, "terminals": terminals}
+    Path(path).write_text(json.dumps(data, indent=2))
+    return data
+
+
+def import_bundle(path):
+    """Load an exported file. Your current settings are backed up first. Returns a short summary."""
+    data = json.loads(Path(path).read_text())
+    if not isinstance(data, dict) or "settings" not in data or not data.get("hyprsidius_export"):
+        raise ValueError("That isn't a Hyprsidius export file")
+    backup_config("before-import")
+    CONFIG_FILE.parent.mkdir(parents=True, exist_ok=True)
+    _write_json(CONFIG_FILE, data["settings"])
+    cfg = load_config()  # converts settings from older versions
+    save_config(cfg)
+    summary = {"rules": len(cfg["rules"]), "scenes": len(cfg["scenes"]), "keybinds": len(cfg["keybinds"]),
+               "defaults": 0, "skipped_apps": []}
+    if data.get("default_apps"):
+        from gi.repository import Gio
+        cp = _ini(MIMEAPPS)
+        if not cp.has_section("Default Applications"):
+            cp.add_section("Default Applications")
+        for mime, ids in data["default_apps"].items():
+            first = ids.split(";")[0].strip()
+            try:
+                ok = Gio.DesktopAppInfo.new(first) is not None
+            except TypeError:
+                ok = False
+            if ok:
+                cp["Default Applications"][mime] = ids
+                summary["defaults"] += 1
+            elif first not in summary["skipped_apps"]:
+                summary["skipped_apps"].append(first)
+        if MIMEAPPS.exists():
+            shutil.copy2(MIMEAPPS, MIMEAPPS.with_name("mimeapps.list.pre-hyprsidius-import"))
+        with open(MIMEAPPS, "w") as f:
+            cp.write(f, space_around_delimiters=False)
+    if data.get("terminals"):
+        (XDG_CONFIG / "xdg-terminals.list").write_text("\n".join(data["terminals"]) + "\n")
+    if cfg.get("idle", {}).get("managed"):
+        write_idle(cfg)
+    return summary

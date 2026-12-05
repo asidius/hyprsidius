@@ -52,6 +52,12 @@ def main(argv):
         core.save_config(cfg)
         core.start_tray()
         return print(":: Tray icon is on")
+    if cmd == "--ensure-terminal-list":
+        import core
+        ok = core.ensure_terminal_list()
+        print(":: Terminal for apps that open one: " + ((core.XDG_CONFIG / "xdg-terminals.list").read_text().split()[0]
+                                                        if ok else "none found"))
+        return 0 if ok else 1
     if cmd == "--post-app":
         import core
         core.sync_rules(core.load_config())  # add or drop app startup lines
