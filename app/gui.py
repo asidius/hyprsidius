@@ -1978,7 +1978,20 @@ class Window(Adw.ApplicationWindow):
             show_preview()
         self.tray_style.connect("notify::selected", on_style)
         self.tray_row.bind_property("active", self.tray_style, "sensitive", GObject.BindingFlags.SYNC_CREATE)
-        for r in (self.svc_row, self.auto_row, self.native_row, self.tray_row, self.tray_style):
+        self.float_row = switch("Open Hyprsidius as a floating window", self.cfg.get("float_self", True),
+                                "Centred and floating above your other windows, like Noctalia's settings")
+
+        def on_float(*_):
+            if self._sync:
+                return
+            c = load_config()
+            c["float_self"] = self.float_row.get_active()
+            save_config(c)
+            if LUA_CONF.exists() and has_rules_include():
+                sync_rules(c)
+            self.toast("Applies the next time Hyprsidius opens")
+        self.float_row.connect("notify::active", on_float)
+        for r in (self.svc_row, self.auto_row, self.native_row, self.float_row, self.tray_row, self.tray_style):
             g.add(r)
         page.add(g)
         page.add(self.tray_commands_group())

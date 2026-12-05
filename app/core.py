@@ -14,7 +14,7 @@ import uuid
 from pathlib import Path
 
 APP_ID = "dev.ptdev.Hyprsidius"
-VERSION = "5.10.0"
+VERSION = "5.10.1"
 CONFIG_VERSION = 3  # bump with a migration in _migrate() whenever the settings format changes
 XDG_CONFIG = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
 RUNTIME = Path(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}")
@@ -175,6 +175,7 @@ def load_config():
     cfg.setdefault("scenes", {})
     cfg["binds"] = {**BIND_DEFAULTS, **cfg.get("binds", {})}
     cfg.setdefault("tray", False)
+    cfg.setdefault("float_self", True)
     cfg.setdefault("tray_commands", [{"name": "EAC setup (boot)", "command": "sudo eac-setup boot",
                                       "terminal": True}])
     cfg.setdefault("programs", {})
@@ -754,6 +755,12 @@ def build_lua(cfg, profile=None):
                     f"decoration = {{ rounding = {int(a['rounding'])} }}"):
             out.append(f"pcall(hl.config, {{ {opt} }})")
         out.append("")
+
+    # Hyprsidius's own window: floating, centred and above tiled windows, like Noctalia's settings window
+    if cfg.get("float_self", True):
+        out += ["-- Hyprsidius window floats",
+                f"pcall(hl.window_rule, {{ name = \"hyprsidius-self\", match = {{ class = {lua_q('^' + re.escape(APP_ID) + '$')} }}, "
+                'float = true, size = { "monitor_w*0.62", "monitor_h*0.78" }, center = true })', ""]
 
     # window rules: reversed so the first rule in the app wins
     out.append("-- Window rules")
