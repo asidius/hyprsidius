@@ -146,6 +146,8 @@ class ColorButton(Gtk.Button):
         self.area.queue_draw()
 
     def pick(self):
+        if getattr(self, "readonly", False):
+            return
         dlg = Adw.Dialog(title=self.title, follows_content_size=True)
         tv = Adw.ToolbarView()
         hb = Adw.HeaderBar(show_end_title_buttons=False, show_start_title_buttons=False)
@@ -1195,6 +1197,53 @@ class Window(Adw.ApplicationWindow):
             + "Applies on Save and overrides the same settings in your Hyprland config.")
         en = switch("Manage borders and gaps", a["enabled"])
         size = spin("Border size", a["border_size"], 0, 20, 1)
+        pal_modes = ["off", "wallpaper"]
+        pal = combo("Border colours from", ["The colours I pick", "My wallpaper"],
+                    pal_modes.index(a.get("palette")) if a.get("palette") in pal_modes else 0,
+                    "Wallpaper follows it when it changes")
+        pal_img = {"path": a.get("palette_image") or ""}
+        wp_row = Adw.ActionRow(title="Colours", subtitle_lines=1)
+        sw = [ColorButton(Gdk.RGBA(), t) for t in ("Active", "Second", "Inactive")]
+        for b in sw:
+            b.readonly = True
+            wp_row.add_suffix(b)
+        pick_btn = button(None, lambda: choose_image(), "flat", "document-open-symbolic", "Take colours from another image")
+        reset_btn = button(None, lambda: set_image(""), "flat", "edit-undo-symbolic", "Go back to my current wallpaper")
+        wp_row.add_suffix(reset_btn)
+        wp_row.add_suffix(pick_btn)
+
+        def refresh_pal(*_):
+            from core import current_wallpaper, palette_from_image
+            tmp = {"appearance": {"palette_image": pal_img["path"]}, "primary_monitor": self.cfg.get("primary_monitor")}
+            img = current_wallpaper(tmp)
+            res = palette_from_image(img) if img else None
+            wp_row.set_subtitle(esc((Path(img).name if img else "No wallpaper found") +
+                                    ("" if not pal_img["path"] else "  ·  your pick")))
+            for b, c in zip(sw, res or ("rgba(808080ff)",) * 3):
+                b.set_rgba(rgba_from(c))
+            reset_btn.set_visible(bool(pal_img["path"]))
+            if not res and img:
+                wp_row.set_subtitle("Couldn't read that image")
+
+        def set_image(path):
+            pal_img["path"] = path
+            refresh_pal()
+
+        def choose_image():
+            dlg = Gtk.FileDialog(title="Choose a wallpaper to take colours from")
+            filt = Gtk.FileFilter(name="Images")
+            filt.add_mime_type("image/*")
+            store = Gio.ListStore.new(Gtk.FileFilter)
+            store.append(filt)
+            dlg.set_filters(store)
+
+            def done(d, res):
+                try:
+                    set_image(d.open_finish(res).get_path())
+                except GLib.Error:
+                    pass
+            dlg.open(self, None, done)
+        refresh_pal()
         c1 = color_row("Active border colour", a["active"][0])
         grad = switch("Gradient", a["gradient"], "Blend into a second colour")
         c2 = color_row("Second colour", a["active"][1] if len(a["active"]) > 1 else a["active"][0])
@@ -1203,13 +1252,24 @@ class Window(Adw.ApplicationWindow):
         rounding = spin("Corner rounding", a["rounding"], 0, 40, 1)
         gin = spin("Gaps between windows", a["gaps_in"], 0, 60, 1)
         gout = spin("Gaps at screen edges", a["gaps_out"], 0, 100, 1)
-        rows = (size, c1, grad, c2, angle, inactive, rounding, gin, gout)
+        rows = (size, pal, wp_row, c1, grad, c2, angle, inactive, rounding, gin, gout)
         g.add(en)
         for r in rows:
             g.add(r)
             en.bind_property("active", r, "sensitive", GObject.BindingFlags.SYNC_CREATE)
+
+        def pal_changed(*_):
+            wall = pal_modes[pal.get_selected()] == "wallpaper"
+            on = en.get_active()
+            wp_row.set_visible(wall)
+            c1.set_visible(not wall)
+            inactive.set_visible(not wall)
+            c2.set_visible(not wall)
+            angle.set_sensitive(on and grad.get_active())
+        pal.connect("notify::selected", pal_changed)
         grad.connect("notify::active", lambda *_: (c2.set_sensitive(en.get_active() and grad.get_active()),
                                                   angle.set_sensitive(en.get_active() and grad.get_active())))
+        pal_changed()
 
         def save():
             cfg = load_config()
@@ -1217,7 +1277,8 @@ class Window(Adw.ApplicationWindow):
                                  "active": [c1.get_value(), c2.get_value()], "gradient": grad.get_active(),
                                  "angle": int(angle.get_value()), "inactive": inactive.get_value(),
                                  "rounding": int(rounding.get_value()), "gaps_in": int(gin.get_value()),
-                                 "gaps_out": int(gout.get_value())}
+                                 "gaps_out": int(gout.get_value()),
+                                 "palette": pal_modes[pal.get_selected()], "palette_image": pal_img["path"]}
             self.commit(cfg, "Borders and gaps applied", rebuild=())
         g.set_header_suffix(button("Save", save, "suggested-action"))
         page.add(g)

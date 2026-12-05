@@ -142,6 +142,27 @@ def run_daemon():
         except OSError:
             pass
 
+    def watch_wallpaper():
+        """Borders that follow the wallpaper: when the wallpaper changes, rebuild and reload."""
+        from core import wallpaper_signature
+        last = [None]
+        while True:
+            time.sleep(4)
+            try:
+                a = cfg()["appearance"]
+                if not (a.get("enabled") and a.get("palette") == "wallpaper"):
+                    last[0] = None
+                    continue
+                sig = wallpaper_signature(cfg())
+                if last[0] is not None and sig != last[0] and has_rules_include():
+                    write_rules(cfg(), state["profile"])
+                    reload_hyprland()
+                    log(f"wallpaper changed: borders updated from {sig[0] if sig else 'none'}")
+                last[0] = sig
+            except Exception as e:  # never let the watcher stop the service
+                log(f"wallpaper watcher: {e}")
+    threading.Thread(target=watch_wallpaper, daemon=True).start()
+
     cfg()
     check_profile()
     state["started"] = True

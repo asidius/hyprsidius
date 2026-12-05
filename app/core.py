@@ -14,7 +14,7 @@ import uuid
 from pathlib import Path
 
 APP_ID = "dev.ptdev.Hyprsidius"
-VERSION = "5.9.9"
+VERSION = "5.10.0"
 CONFIG_VERSION = 3  # bump with a migration in _migrate() whenever the settings format changes
 XDG_CONFIG = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
 RUNTIME = Path(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}")
@@ -90,6 +90,7 @@ APPEARANCE_DEFAULTS = {
     "enabled": False, "border_size": 2, "active": ["rgba(33ccffee)", "rgba(00ff99ee)"],
     "gradient": True, "angle": 45, "inactive": "rgba(595959aa)", "rounding": 10,
     "gaps_in": 5, "gaps_out": 20,
+    "palette": "off", "palette_image": "",   # palette "wallpaper": borders take their colours from the wallpaper
 }
 MONITOR_DEFAULTS = {
     "managed": False, "disabled": False, "mode": "preferred", "full_range": False,
@@ -551,6 +552,103 @@ def _rgba(v):
     return lua_q(v)
 
 
+# ---------------------------------------------------------------- wallpaper palette
+def current_wallpaper(cfg=None):
+    """The image to take colours from: your chosen one, else Noctalia's current wallpaper."""
+    cfg = cfg or load_config()
+    pick = os.path.expanduser(cfg.get("appearance", {}).get("palette_image") or "")
+    if pick and os.path.isfile(pick):
+        return pick
+    prim = cfg.get("primary_monitor") or ""
+    path = ""
+    files = sorted(NOCTALIA_DIR.glob("*.toml")) if NOCTALIA_DIR.exists() else []
+    files.sort(key=lambda f: (f.name != "config.toml", f.name))
+    for f in files + [NOCTALIA_STATE]:  # later files win, and your Settings-window changes come last
+        wp = _toml(f).get("wallpaper")
+        if not isinstance(wp, dict):
+            continue
+        for key in ("default", prim, "monitors"):
+            v = wp.get(key)
+            if key == "monitors" and isinstance(v, dict):
+                v = v.get(prim)
+            if isinstance(v, dict) and v.get("path"):
+                path = os.path.expanduser(str(v["path"]))
+        if isinstance(wp.get("path"), str):
+            path = os.path.expanduser(wp["path"])
+    return path if path and os.path.isfile(path) else None
+
+
+def wallpaper_signature(cfg=None):
+    p = current_wallpaper(cfg)
+    try:
+        return (p, os.stat(p).st_mtime) if p else None
+    except OSError:
+        return None
+
+
+_PAL_CACHE = {}
+
+
+def palette_from_image(path):
+    """(accent, second accent, inactive) as 'rgba(rrggbbaa)' strings, or None if the image can't be read."""
+    import colorsys
+    try:
+        key = (path, os.stat(path).st_mtime)
+    except OSError:
+        return None
+    if key in _PAL_CACHE:
+        return _PAL_CACHE[key]
+    try:
+        import gi
+        gi.require_version("GdkPixbuf", "2.0")
+        from gi.repository import GdkPixbuf
+        pb = GdkPixbuf.Pixbuf.new_from_file_at_scale(path, 96, 96, True)
+    except Exception:
+        return None
+    px, n, rs = pb.get_pixels(), pb.get_n_channels(), pb.get_rowstride()
+    bins = [[0.0, 0.0, 0.0, 0.0] for _ in range(12)]   # weight, r, g, b per hue slice
+    tot = [0.0, 0.0, 0.0, 0]
+    for y in range(pb.get_height()):
+        for x in range(pb.get_width()):
+            i = y * rs + x * n
+            r, g, b = px[i] / 255, px[i + 1] / 255, px[i + 2] / 255
+            tot[0] += r; tot[1] += g; tot[2] += b; tot[3] += 1
+            h, sat, v = colorsys.rgb_to_hsv(r, g, b)
+            if sat < 0.25 or v < 0.2:
+                continue
+            w = sat * v
+            bn = bins[int(h * 12) % 12]
+            bn[0] += w; bn[1] += r * w; bn[2] += g * w; bn[3] += b * w
+
+    def hexs(r, g, b, a):
+        return "rgba(%02x%02x%02x%02x)" % (round(r * 255), round(g * 255), round(b * 255), a)
+
+    def vivid(h, sat, v):
+        return colorsys.hsv_to_rgb(h % 1.0, max(sat, 0.5), max(v, 0.88))
+
+    ranked = sorted(range(12), key=lambda k: -bins[k][0])
+    top = [k for k in ranked if bins[k][0] > 0]
+    n_px = max(tot[3], 1)
+    avg = (tot[0] / n_px, tot[1] / n_px, tot[2] / n_px)
+    if top:
+        def hsv_of(k):
+            w, r, g, b = bins[k]
+            return colorsys.rgb_to_hsv(r / w, g / w, b / w)
+        h1, s1, v1 = hsv_of(top[0])
+        far = next((k for k in top[1:] if min(abs(k - top[0]), 12 - abs(k - top[0])) >= 2), None)
+        h2, s2, v2 = hsv_of(far) if far is not None else (h1 + 0.09, s1, v1)
+        a, b = vivid(h1, s1, v1), vivid(h2, s2, v2)
+    else:  # a grey wallpaper: soft white to grey
+        _, _, v = colorsys.rgb_to_hsv(*avg)
+        a, b = colorsys.hsv_to_rgb(0, 0, max(v, 0.85)), colorsys.hsv_to_rgb(0, 0, 0.6)
+    ih, isat, iv = colorsys.rgb_to_hsv(*avg)
+    ina = colorsys.hsv_to_rgb(ih, isat * 0.5, min(max(iv, 0.25), 0.4))
+    res = (hexs(*a, 0xee), hexs(*b, 0xee), hexs(*ina, 0xaa))
+    _PAL_CACHE.clear()
+    _PAL_CACHE[key] = res
+    return res
+
+
 def build_lua(cfg, profile=None):
     profile = active_profile(cfg) if profile is None else profile
     out = ["-- Generated by hyprsidius. Changes here are overwritten; use the Hyprsidius app.",
@@ -641,12 +739,17 @@ def build_lua(cfg, profile=None):
     if a["enabled"]:
         out.append("-- Borders and gaps")
         act = a["active"][:2] if a["gradient"] else a["active"][:1]
+        inactive_col = a["inactive"]
+        pal = palette_from_image(current_wallpaper(cfg)) if a.get("palette") == "wallpaper" and current_wallpaper(cfg) else None
+        if pal:  # colours taken from the wallpaper instead of the ones picked by hand
+            act = list(pal[:2]) if a["gradient"] else [pal[0]]
+            inactive_col = pal[2]
         grad = f"{{ colors = {{ {', '.join(_rgba(c) for c in act)} }}, angle = {int(a['angle'])} }}"
         for opt in (f"general = {{ border_size = {int(a['border_size'])} }}",
                     f'general = {{ ["col.active_border"] = {grad} }}',
-                    f'general = {{ ["col.inactive_border"] = {_rgba(a["inactive"])} }}',
+                    f'general = {{ ["col.inactive_border"] = {_rgba(inactive_col)} }}',
                     f"general = {{ col = {{ active_border = {grad} }} }}",
-                    f'general = {{ col = {{ inactive_border = {_rgba(a["inactive"])} }} }}',
+                    f'general = {{ col = {{ inactive_border = {_rgba(inactive_col)} }} }}',
                     f"general = {{ gaps_in = {int(a['gaps_in'])}, gaps_out = {int(a['gaps_out'])} }}",
                     f"decoration = {{ rounding = {int(a['rounding'])} }}"):
             out.append(f"pcall(hl.config, {{ {opt} }})")
