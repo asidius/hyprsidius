@@ -14,7 +14,7 @@ import uuid
 from pathlib import Path
 
 APP_ID = "dev.ptdev.Hyprsidius"
-VERSION = "5.9.2"
+VERSION = "5.9.3"
 CONFIG_VERSION = 3  # bump with a migration in _migrate() whenever the settings format changes
 XDG_CONFIG = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
 RUNTIME = Path(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}")
@@ -978,7 +978,8 @@ SIMPLE_APPS = [
     {"id": "gthumb", "name": "gThumb", "pkg": "gthumb",
      "summary": "Image viewer and editor: crop to any ratio (1:1, 4:3, 16:9, custom), rotate, resize, colours. "
                 "Noir Glass styles it automatically",
-     "alts": [], "bins": ["gthumb"], "flatpaks": ["org.gnome.gThumb"], "icons": ["org.gnome.gThumb", "gthumb"]},
+     "alts": [], "bins": ["gthumb"], "flatpaks": ["org.gnome.gThumb"],
+     "icons": ["org.gnome.gthumb", "org.gnome.gThumb", "gthumb"]},
 ]
 for _a in SIMPLE_APPS:
     _a["simple"] = True

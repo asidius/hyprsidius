@@ -25,7 +25,7 @@ rule({ match = { class = "^dev\\.noctalia\\.luciole$", title = "negative:^(Open|
        size = { "monitor_w*0.50", "monitor_h*0.55" }, center = true })
 rule({ match = { class = "^(dev\\.)?(noctalia\\.Noctalia(\\.Settings)?)$" }, float = true, size = { "monitor_w*0.70", "monitor_h*0.70" } })
 rule({ match = { class = "^(.*[Cc]alc.*)$" }, float = true, size = { "max(monitor_w, monitor_h)*0.17", "min(monitor_w, monitor_h)*0.43" } })
-rule({ match = { class = "^org\\.gnome\\.gThumb$" }, float = true, size = { 1200, 780 } })
+rule({ match = { class = "(?i)^org\\.gnome\\.gthumb$" }, float = true, size = { 1200, 780 } })
 for _, m in ipairs({
   { class = "^(kvantummanager|qt[56]ct|nwg-look)$" },
   { class = "^(org\\.pulseaudio\\.pavucontrol|pavucontrol|blueman-manager|nm-applet|nm-connection-editor)$" },

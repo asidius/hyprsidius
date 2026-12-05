@@ -1802,6 +1802,29 @@ class Window(Adw.ApplicationWindow):
         self.tray_style = combo("Tray icon style", [l for _, l in TRAY_STYLES],
                                 styles.index(tray_style(self.cfg.get("tray_style"))))
         icons_dir = Path(__file__).resolve().parent / "icons"
+
+        # every choice in the dropdown shows its icon, on the kind of bar it's meant for
+        def fsetup(_f, li):
+            box = Gtk.Box(spacing=10)
+            chip = Gtk.Box(css_classes=["card"], valign=Gtk.Align.CENTER, halign=Gtk.Align.START, hexpand=False)
+            chip.set_size_request(32, 26)
+            chip.append(Gtk.Image(pixel_size=18, margin_start=7, margin_end=7, valign=Gtk.Align.CENTER))
+            box.append(chip)
+            box.append(Gtk.Label(xalign=0, hexpand=True, ellipsize=3))
+            li.set_child(box)
+
+        def fbind(_f, li):
+            st = styles[li.get_position()]
+            box = li.get_child()
+            chip, lab = box.get_first_child(), box.get_last_child()
+            png = icons_dir / "tray" / f"{tray_icon(st)}-32.png"
+            chip.get_first_child().set_from_file(str(png if png.exists() else icons_dir / f"{tray_icon(st)}.svg"))
+            chip.set_css_classes(["card", "tray-preview-light" if st.endswith("dark") else "tray-preview-dark"])
+            lab.set_label(li.get_item().get_string())
+        fac = Gtk.SignalListItemFactory()
+        fac.connect("setup", fsetup)
+        fac.connect("bind", fbind)
+        self.tray_style.set_list_factory(fac)
         preview = Gtk.Image(pixel_size=24, halign=Gtk.Align.CENTER, valign=Gtk.Align.CENTER, hexpand=True)
         prev_box = Gtk.Box(css_classes=["card"], valign=Gtk.Align.CENTER, halign=Gtk.Align.END, hexpand=False)
         prev_box.set_size_request(40, 36)

@@ -48,6 +48,13 @@ def candidates(mimes):
     return out
 
 
+def _label(app):
+    """Display name, plus the app's id when the name hides it (gThumb 4 calls itself "Thumbnails")."""
+    name = app.get_display_name() or app.get_name() or app.get_id()
+    stem = (app.get_id() or "").removesuffix(".desktop").split(".")[-1]
+    return name if stem.lower() in name.lower().replace(" ", "") else f"{name} ({stem})"
+
+
 def current_terminal():
     try:
         for line in TERMINALS_LIST.read_text().splitlines():
@@ -90,6 +97,30 @@ def set_default(app, mimes):
             app.set_as_default_for_type(m)
         except GLib.Error:
             pass
+    _sync_desktop_lists(app.get_id(), mimes)
+
+
+def _sync_desktop_lists(app_id, mimes):
+    """Desktop-specific lists (hyprland-mimeapps.list and the like) win over mimeapps.list, so a stale
+    entry there silently overrides the new default. Update any that exist."""
+    import configparser
+    desks = [d.strip().lower() for d in os.environ.get("XDG_CURRENT_DESKTOP", "").split(":") if d.strip()]
+    for d in desks:
+        f = XDG_CONFIG / f"{d}-mimeapps.list"
+        if not f.exists():
+            continue
+        cp = configparser.ConfigParser(interpolation=None, strict=False)
+        cp.optionxform = str
+        try:
+            cp.read(f)
+        except configparser.Error:
+            continue
+        if not cp.has_section("Default Applications"):
+            cp.add_section("Default Applications")
+        for m in mimes:
+            cp["Default Applications"][m] = app_id + ";"
+        with open(f, "w") as fh:
+            cp.write(fh, space_around_delimiters=False)
 
 
 def build_page(win, page=None):
@@ -102,10 +133,14 @@ def build_page(win, page=None):
     for key, label, icon, mimes in CATEGORIES:
         apps = candidates(mimes)
         cur, mixed = current(mimes)
-        names = [a.get_display_name() or a.get_name() for a in apps]
+        names = [_label(a) for a in apps]
         ids = [a.get_id() for a in apps]
         extra = []
-        if cur and cur not in ids:
+        if apps and not cur:
+            extra = ["Not set: choose an app"]
+        elif apps and mixed:
+            extra = ["Mixed: choose one app for all"]
+        elif cur and cur not in ids:
             extra = [f"{cur.removesuffix('.desktop')} (not found)"]
         sub = None
         if not apps:
@@ -118,7 +153,7 @@ def build_page(win, page=None):
         if sub:
             row.set_subtitle(sub)
         row.add_prefix(Gtk.Image.new_from_icon_name(icon))
-        sel = (ids.index(cur) + len(extra)) if cur in ids else 0
+        sel = (ids.index(cur) + len(extra)) if (cur in ids and not extra) else 0
         row.set_selected(sel)
         row.set_sensitive(bool(apps))
         picks.append((row, apps, len(extra), sel, mimes, label))
@@ -132,7 +167,8 @@ def build_page(win, page=None):
                 continue
             app = apps[i - off]
             set_default(app, mimes)
-            changed.append(f"{label}: {app.get_display_name()}")
+            now, _ = current(mimes)
+            changed.append(f"{label}: {_label(app)}" + ("" if now == app.get_id() else " (another setting overrides it)"))
         win.toast("Saved " + "; ".join(changed) if changed else "Nothing changed")
         GLib.idle_add(lambda: win.rebuild("defaults") or False)
     g.set_header_suffix(Gtk.Button(label="Save", css_classes=["suggested-action"], valign=Gtk.Align.CENTER))

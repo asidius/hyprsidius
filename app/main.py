@@ -67,6 +67,8 @@ def main(argv):
         if core.LUA_CONF.exists() and core.has_rules_include():
             core.set_rules_include(True)  # keep Hyprsidius last so its borders and rules still win
         core.fix_noctalia_legacy()
+        fix_theme_gtk4()
+        fix_theme_gtk4_blur()
         return print("Hyprsidius settings re-applied on top of the theme")
     import actions
     if cmd == "--save-active":
@@ -117,6 +119,7 @@ def post_install():
     elif had_tray:
         core.start_tray()
     fix_theme_gtk4()
+    fix_theme_gtk4_blur()
     fixed = core.fix_noctalia_legacy()
     if fixed:
         print("Updated old Noctalia settings in:", ", ".join(fixed))
@@ -142,6 +145,25 @@ def fix_theme_gtk4():
         return
     shutil.copy2(f, f.with_name("gtk.css.pre-hyprsidius"))
     f.write_text(text.rstrip("\n") + "\n\n/* libadwaita 1.6+" + block[1])
+
+
+GTK4_BLUR = """
+/* GTK 4.24+ tells the compositor where to blur. Without a backdrop blur here it says "nowhere",
+   and Hyprland skips blur for every GTK 4 app (gThumb, Nautilus, ...). */
+window.background, window.dialog { backdrop-filter: blur(20px); }
+"""
+
+
+def fix_theme_gtk4_blur():
+    """Ask GTK 4 apps for blur behind their windows (Noir Glass's GTK 4 file only)."""
+    import core
+    f = core.XDG_CONFIG / "gtk-4.0" / "gtk.css"
+    try:
+        text = f.read_text()
+    except OSError:
+        return
+    if "Noir Glass translucency" in text and "backdrop-filter" not in text:
+        f.write_text(text.rstrip("\n") + "\n" + GTK4_BLUR)
 
 
 if __name__ == "__main__":

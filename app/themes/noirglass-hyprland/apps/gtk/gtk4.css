@@ -33,3 +33,7 @@
   --popover-bg-color: rgba(14, 14, 15, 0.92);
   --thumbnail-bg-color: rgba(255, 255, 255, 0.05);
 }
+
+/* GTK 4.24+ tells the compositor where to blur. Without a backdrop blur here it says "nowhere",
+   and Hyprland skips blur for every GTK 4 app (gThumb, Nautilus, ...). */
+window.background, window.dialog { backdrop-filter: blur(20px); }
