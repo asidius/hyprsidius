@@ -98,10 +98,20 @@ def run_daemon():
                 if opened and retry:  # titles are often set just after opening
                     threading.Timer(0.25, handle, (addr, opened, False)).start()
                 return
+            if opened and rule.get("size"):
+                # Chromium/Electron apps (Helium, Discord, ...) open at their own remembered size and only
+                # obey the rule's size on the next resize, so check again once they've drawn and fix it.
+                for delay in (0.4, 1.2, 2.5):
+                    threading.Timer(delay, recheck, (addr, rule)).start()
             if opened and already_applied(c, rule):  # native rule already placed it
                 return
             state["recent"][addr] = now
         apply_rule(addr, rule, client=c)
+
+    def recheck(addr, rule):
+        c = find_client(addr)
+        if c and c.get("floating") and not c.get("fullscreen") and not already_applied(c, rule):
+            apply_rule(addr, rule, client=c)
 
     cfg()
     check_profile()
