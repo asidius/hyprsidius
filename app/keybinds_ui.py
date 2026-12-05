@@ -1,6 +1,7 @@
 """Keybinds page and edit dialog."""
 
 import copy
+import os
 
 from gi.repository import Adw, GLib, Gtk
 
@@ -78,6 +79,20 @@ class BindDialog(Adw.Dialog):
         self.cmd = Adw.EntryRow(title="Command to run, for example kitty")
         self.cmd.set_text(self.e["command"])
         g.add(self.cmd)
+        from gi.repository import Gio
+        self.apps = sorted((a for a in Gio.AppInfo.get_all() if a.should_show() and a.get_commandline()),
+                           key=lambda a: (a.get_display_name() or "").lower())
+        self.app_pick = Adw.ComboRow(title="Or pick an app to open",
+                                     subtitle="Fills in the exact command its launcher uses",
+                                     model=Gtk.StringList.new(["Choose…"] + [a.get_display_name() for a in self.apps]))
+
+        def picked(r, _p):
+            i = r.get_selected()
+            if i > 0:
+                from core import desktop_command
+                self.cmd.set_text(desktop_command(self.apps[i - 1]))
+        self.app_pick.connect("notify::selected", picked)
+        g.add(self.app_pick)
         page.add(g)
 
         self.warn = Adw.PreferencesGroup(title="These keys are already used")
@@ -91,6 +106,7 @@ class BindDialog(Adw.Dialog):
     def check(self):
         kind = self.current_kind()
         self.cmd.set_visible(kind == "command")
+        self.app_pick.set_visible(kind == "command")
         self.keys.set_sensitive(kind != "off")
         for r in self.warn_rows:
             self.warn.remove(r)
@@ -152,7 +168,35 @@ class BindDialog(Adw.Dialog):
                 entries.append(new_entry(replaces=norm(c), kind="off", label=b.get("desc", "")))
         cfg["keybinds"] = entries
         self.win.commit(cfg, "Keybinds applied", rebuild=("keybinds",))
+        e = dict(self.e)
+        GLib.timeout_add(1500, lambda: verify(self.win, e) or False)
         self.close()
+
+
+def verify(win, e):
+    """After Hyprland reloads, check its keybind list matches what was set; say what's wrong if not."""
+    from core import config_errors
+    binds = [b for b in current_binds() if not b["submap"]]
+    errs = config_errors()
+    tail = (" · Hyprland reports: " + errs[0]) if errs else ""
+    if e["kind"] == "off":
+        left = [b for b in binds if same(b["combo"], e["replaces"])]
+        msg = None if not left else f"{e['replaces']} still runs {left[0]['desc']}"
+    else:
+        mine = [b for b in binds if same(b["combo"], e["keys"])]
+        msg = None if mine else f"Hyprland doesn't list {e['keys']} yet"
+        if mine and e["kind"] == "command" and e["command"]:
+            want = os.path.basename(e["command"].split()[0])
+            others = [b["desc"] for b in mine if want not in str(b["arg"])]
+            if len(others) == len(mine):
+                msg = f"{e['keys']} still runs {others[0]}"
+            elif others:
+                msg = f"{e['keys']} runs yours but also still {others[0]}"
+    if msg:
+        win.toast(msg + tail)
+        win.rebuild("keybinds")
+    else:
+        win.toast(f"Checked: Hyprland now uses {e['keys'] or e['replaces']} as you set it")
 
 
 def build_page(win):
@@ -160,6 +204,16 @@ def build_page(win):
     cfg = win.cfg
     entries = cfg["keybinds"]
     binds = current_binds()
+    from core import config_errors
+    errs = config_errors()
+    if errs:
+        eg = Adw.PreferencesGroup(title="Hyprland reports config problems",
+                                  description="These can stop keybinds and other settings from applying.")
+        for line in errs[:8]:
+            r = Adw.ActionRow(title=esc(line))
+            r.add_prefix(Gtk.Image.new_from_icon_name("dialog-warning-symbolic"))
+            eg.add(r)
+        page.add(eg)
 
     g = Adw.PreferencesGroup(
         title="Your changes",

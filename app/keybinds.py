@@ -149,10 +149,10 @@ def build(entries):
             continue
         frees.append(keys)
         opts = ", { mouse = true }" if "mouse:" in keys.lower() else ""
-        binds.append(f"pcall(hl.bind, {lua_q(keys)}, {act}{opts})")
+        binds.append(f"hs_try({lua_q('keybind ' + keys)}, hl.bind, {lua_q(keys)}, {act}{opts})")
     seen, out = set(), []
     for k in frees:
         if k.lower() not in seen:
             seen.add(k.lower())
-            out.append(f"pcall(hl.unbind, {lua_q(k)})")
+            out.append(f"hs_try({lua_q('free ' + k)}, hl.unbind, {lua_q(k)})")
     return out + binds
