@@ -14,7 +14,7 @@ rule({ match = { class = "^[Ss]potify$" }, workspace = "5 silent" })
 rule({ match = { title = "cliamp" }, workspace = "5 silent" })
 
 -- games: gaming workspace on the main monitor, fullscreen, tearing-safe
-local games = "^(steam_app.*|gamescope)$"
+local games = "(?i)^(steam_app.*|gamescope|fortnite.*|.*-win64-shipping\\.exe)$"
 rule({ match = { content = "game" }, workspace = "name:gaming" })
 rule({ match = { class = games }, workspace = "name:gaming" })
 rule({ match = { class = "^steam$", title = "^Launching\\.{3}$" }, float = true, center = true, workspace = "name:gaming" })

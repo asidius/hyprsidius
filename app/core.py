@@ -14,7 +14,7 @@ import uuid
 from pathlib import Path
 
 APP_ID = "dev.ptdev.Hyprsidius"
-VERSION = "5.8.1"
+VERSION = "5.8.2"
 CONFIG_VERSION = 3  # bump with a migration in _migrate() whenever the settings format changes
 XDG_CONFIG = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
 RUNTIME = Path(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}")
@@ -701,6 +701,15 @@ def build_lua(cfg, profile=None):
 
     # workspace behaviour: float everything, layout, gaps
     from wsbehave import build as build_ws, build_homes
+    # games outside Steam (Fortnite and other Epic/Heroic/Lutris games run through Proton) to the gaming
+    # workspace, like Steam games. Before app homes so your own assignments still win.
+    if "gaming" in (cfg["workspaces"].get("map") or {}) or (HYPR_DIR / "noirglass").exists():
+        g = lua_q(r"(?i)^(fortnite.*|.*-win64-shipping\.exe)$")
+        out += ["", "-- Games outside Steam (Fortnite, Proton games) go to the gaming workspace",
+                f'pcall(hl.window_rule, {{ name = "hyprsidius-games", match = {{ class = {g} }}, '
+                f'workspace = "name:gaming", content = "game" }})',
+                f'pcall(hl.window_rule, {{ name = "hyprsidius-games-title", match = {{ title = "^Fortnite$" }}, '
+                f'workspace = "name:gaming", content = "game" }})']
     wsb = build_ws(cfg["ws_behaviour"]) + build_homes(cfg["app_homes"])
     if wsb:
         out += ["", "-- Workspace behaviour"] + wsb
