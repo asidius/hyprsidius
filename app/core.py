@@ -14,7 +14,7 @@ import uuid
 from pathlib import Path
 
 APP_ID = "dev.ptdev.Hyprsidius"
-VERSION = "5.7.1"
+VERSION = "5.8.0"
 CONFIG_VERSION = 3  # bump with a migration in _migrate() whenever the settings format changes
 XDG_CONFIG = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
 RUNTIME = Path(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}")
@@ -174,6 +174,8 @@ def load_config():
     cfg.setdefault("scenes", {})
     cfg["binds"] = {**BIND_DEFAULTS, **cfg.get("binds", {})}
     cfg.setdefault("tray", False)
+    cfg.setdefault("tray_commands", [{"name": "EAC setup (boot)", "command": "sudo eac-setup boot",
+                                      "terminal": True}])
     cfg.setdefault("programs", {})
     cfg.setdefault("keybinds", [])
     cfg.setdefault("ws_behaviour", {})
@@ -912,6 +914,18 @@ def run_in_terminal(script):
                              stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             return name
     return None
+
+
+def run_tray_command(c):
+    """Run one of the user's tray menu commands; in a terminal when it needs one (sudo, output to read)."""
+    cmd = (c.get("command") or "").strip()
+    if not cmd:
+        return None
+    if c.get("terminal", True):
+        return run_in_terminal(f"{cmd}; echo; read -r -p 'Done. Press Enter to close. ' _")
+    subprocess.Popen(["bash", "-c", cmd], start_new_session=True, stdin=subprocess.DEVNULL,
+                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    return "bash"
 
 
 def theme_job(t, action, opts=()):

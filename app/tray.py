@@ -140,7 +140,12 @@ def run_tray():
         scenes.append(it("Save current workspace", lambda: spawn("--scene-save-current")))
         profs = [it("Automatic", lambda: set_override(""), check=not cfg["profile_override"])]
         profs += [it(n, lambda n=n: set_override(n), check=cfg["profile_override"] == n) for n in sorted(cfg["profiles"])]
-        top = [it("Open Hyprsidius", lambda: spawn()), it(sep=True),
+        from core import run_tray_command
+        cmds = [it(c["name"] or c["command"], lambda c=c: run_tray_command(c))
+                for c in cfg.get("tray_commands", []) if c.get("command")]
+        if cmds:
+            cmds.append(it(sep=True))
+        top = [it("Open Hyprsidius", lambda: spawn()), it(sep=True), *cmds,
                it("Save focused window layout", lambda: spawn("--save-active")),
                it("Restore focused window layout", lambda: spawn("--apply-active")),
                it("Scenes", children=scenes),

@@ -1723,6 +1723,7 @@ class Window(Adw.ApplicationWindow):
         for r in (self.svc_row, self.auto_row, self.native_row, self.tray_row, self.tray_style):
             g.add(r)
         page.add(g)
+        page.add(self.tray_commands_group())
 
         b = self.cfg["binds"]
         g = Adw.PreferencesGroup(
@@ -1764,6 +1765,64 @@ class Window(Adw.ApplicationWindow):
         page.add(g)
         self.sync_switches()
         return page
+
+    def tray_commands_group(self):
+        g = Adw.PreferencesGroup(
+            title="Tray menu commands",
+            description="Your own commands at the top of the tray icon's right-click menu. Commands that use "
+                        "sudo or print output should run in a terminal.")
+        g.set_header_suffix(button("Add", lambda: self.edit_tray_command(None), "suggested-action"))
+        cmds = self.cfg.get("tray_commands", [])
+        if not cmds:
+            g.add(Adw.ActionRow(title="No commands yet"))
+        for i, c in enumerate(cmds):
+            row = Adw.ActionRow(title=GLib.markup_escape_text(c.get("name") or c["command"]),
+                                subtitle=GLib.markup_escape_text(c["command"] + ("  · in a terminal" if c.get("terminal", True) else "")))
+            row.add_suffix(button(None, lambda i=i: self.edit_tray_command(i), "flat", "document-edit-symbolic", "Edit"))
+            row.add_suffix(button(None, lambda i=i: self.remove_tray_command(i), "flat", "user-trash-symbolic", "Remove"))
+            g.add(row)
+        return g
+
+    def remove_tray_command(self, i):
+        c = load_config()
+        del c["tray_commands"][i]
+        save_config(c)
+        self.cfg = c
+        self.rebuild("settings")
+        self.toast("Removed from the tray menu")
+
+    def edit_tray_command(self, i):
+        cur = self.cfg["tray_commands"][i] if i is not None else {"name": "", "command": "", "terminal": True}
+        dlg = Adw.Dialog(title="Tray menu command", content_width=480)
+        tv = Adw.ToolbarView()
+        hb = Adw.HeaderBar(show_end_title_buttons=False, show_start_title_buttons=False)
+        tv.add_top_bar(hb)
+        grp = Adw.PreferencesGroup(margin_top=12, margin_bottom=18, margin_start=18, margin_end=18)
+        name = entry("Menu label", cur.get("name"))
+        cmd = entry("Command", cur.get("command"))
+        term = switch("Run in a terminal", cur.get("terminal", True), "Needed for sudo password prompts")
+        for r in (name, cmd, term):
+            grp.add(r)
+        tv.set_content(grp)
+        dlg.set_child(tv)
+
+        def save():
+            if not cmd.get_text().strip():
+                return self.toast("Enter a command")
+            c = load_config()
+            item = {"name": name.get_text().strip(), "command": cmd.get_text().strip(), "terminal": term.get_active()}
+            if i is None:
+                c["tray_commands"].append(item)
+            else:
+                c["tray_commands"][i] = item
+            save_config(c)  # the tray picks this up within a couple of seconds
+            self.cfg = c
+            dlg.close()
+            self.rebuild("settings")
+            self.toast("Saved to the tray menu")
+        hb.pack_start(button("Cancel", dlg.close))
+        hb.pack_end(button("Save", save, "suggested-action"))
+        dlg.present(self)
 
     def do_export(self):
         import datetime
