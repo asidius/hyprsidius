@@ -105,10 +105,65 @@ def rgba_to(c):
     return "rgba(%02x%02x%02x%02x)" % tuple(round(v * 255) for v in (c.red, c.green, c.blue, c.alpha))
 
 
+class ColorButton(Gtk.Button):
+    """A colour swatch that opens a picker sized to fit it, palette and custom editor alike."""
+
+    def __init__(self, rgba, title="Choose a colour"):
+        super().__init__(valign=Gtk.Align.CENTER, tooltip_text=title)
+        self.rgba, self.title = rgba, title
+        self.area = Gtk.DrawingArea(content_width=28, content_height=18)
+        self.area.set_draw_func(self._draw)
+        self.set_child(self.area)
+        self.connect("clicked", lambda *_: self.pick())
+
+    def _draw(self, _a, cr, w, h):
+        import math
+        r = 4
+        cr.new_sub_path()
+        for x, y, a in ((w - r, r, -90), (w - r, h - r, 0), (r, h - r, 90), (r, r, 180)):
+            cr.arc(x, y, r, math.radians(a), math.radians(a + 90))
+        cr.close_path()
+        cr.save()
+        cr.clip_preserve()
+        for i in range(0, w, 6):  # checks show through see-through colours
+            for j in range(0, h, 6):
+                cr.set_source_rgb(*((0.8,) * 3 if (i + j) // 6 % 2 else (0.55,) * 3))
+                cr.rectangle(i, j, 6, 6)
+                cr.fill()
+        cr.restore()
+        c = self.rgba
+        cr.set_source_rgba(c.red, c.green, c.blue, c.alpha)
+        cr.fill()
+
+    def get_rgba(self):
+        return self.rgba
+
+    def set_rgba(self, rgba):
+        self.rgba = rgba
+        self.area.queue_draw()
+
+    def pick(self):
+        dlg = Adw.Dialog(title=self.title, follows_content_size=True)
+        tv = Adw.ToolbarView()
+        hb = Adw.HeaderBar(show_end_title_buttons=False, show_start_title_buttons=False)
+        tv.add_top_bar(hb)
+        chooser = Gtk.ColorChooserWidget(use_alpha=True, rgba=self.rgba, margin_top=6, margin_bottom=18,
+                                         margin_start=18, margin_end=18)
+        tv.set_content(chooser)
+        dlg.set_child(tv)
+
+        def choose(*_):
+            self.set_rgba(chooser.get_rgba())
+            dlg.close()
+        chooser.connect("color-activated", choose)
+        hb.pack_start(button("Cancel", dlg.close))
+        hb.pack_end(button("Select", choose, "suggested-action"))
+        dlg.present(self)
+
+
 def color_row(title, value):
     row = Adw.ActionRow(title=title)
-    btn = Gtk.ColorDialogButton(dialog=Gtk.ColorDialog(with_alpha=True), valign=Gtk.Align.CENTER)
-    btn.set_rgba(rgba_from(value))
+    btn = ColorButton(rgba_from(value), title)
     row.add_suffix(btn)
     row.get_value = lambda: rgba_to(btn.get_rgba())
     return row
