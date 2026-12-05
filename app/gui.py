@@ -389,6 +389,9 @@ class AppDialog(Adw.Dialog):
         view.set_content(self.holder)
         self.set_child(view)
         self.build()
+        win._app_dialog = self
+        self.connect("closed", lambda *_: setattr(win, "_app_dialog", None)
+                     if getattr(win, "_app_dialog", None) is self else None)
 
     def collect(self):
         if self.editors:
@@ -400,7 +403,28 @@ class AppDialog(Adw.Dialog):
             description="Rules are checked top to bottom and the first one that fits a window is used. "
                         "Add more rules to treat windows with different titles differently.")
         page.add(intro)
-        live = [c for c in get_clients() if c.get("class") == self.cls] or list(self.wins)
+        self.live_bin = Adw.Bin()
+        lg = Adw.PreferencesGroup()
+        lg.add(self.live_bin)
+        page.add(lg)
+        self.refresh_live()
+        self.editors = []
+        for i, r in enumerate(self.rules):
+            e = RuleEditor(self, r, i, self.wins)
+            self.editors.append(e)
+            page.add(e.group)
+        g = Adw.PreferencesGroup()
+        g.add(button_row(button("Add rule", self.add_rule)))
+        page.add(g)
+        self.holder.set_child(page)
+
+    def refresh_live(self, clients=None):
+        """The open windows of this app; refreshed as windows open, close or change title."""
+        clients = get_clients() if clients is None else clients
+        live = [c for c in clients if c.get("class") == self.cls]
+        if not live:
+            self.live_bin.set_child(None)
+            return
         if live:
             wg = Adw.PreferencesGroup(
                 title="Windows open now",
@@ -413,16 +437,7 @@ class AppDialog(Adw.Dialog):
                                              f"{'floating' if w.get('floating') else 'tiled'}")
                 row.add_suffix(button("Rule for this window", lambda w=w: self.add_window_rule(w)))
                 wg.add(row)
-            page.add(wg)
-        self.editors = []
-        for i, r in enumerate(self.rules):
-            e = RuleEditor(self, r, i, self.wins)
-            self.editors.append(e)
-            page.add(e.group)
-        g = Adw.PreferencesGroup()
-        g.add(button_row(button("Add rule", self.add_rule)))
-        page.add(g)
-        self.holder.set_child(page)
+            self.live_bin.set_child(wg)
 
     def add_window_rule(self, w):
         """A rule matched by this window's title, placed first so it beats the app's general rule."""
@@ -528,6 +543,7 @@ class Window(Adw.ApplicationWindow):
         self.connect("notify::is-active", self.on_active)
         GLib.timeout_add_seconds(3, lambda: self.sync_switches() or True)
         self.check_updates(quiet=True)
+        self.watch_windows()
 
     # ---- updates
     def check_updates(self, quiet=False):
@@ -621,25 +637,17 @@ class Window(Adw.ApplicationWindow):
     def build_windows(self, page=None):
         page = page or Adw.PreferencesPage()
         cfg = self.cfg
-        by_cls = {}
-        for c in get_clients():
-            if c["class"] != APP_ID:
-                by_cls.setdefault(c["class"], []).append(c)
+        self.open_bin = Adw.Bin()
+        holder = Adw.PreferencesGroup()
+        holder.add(self.open_bin)
+        page.add(holder)
+        self.saved_bin = Adw.Bin()
+        holder = Adw.PreferencesGroup()
+        holder.add(self.saved_bin)
+        page.add(holder)
+        self.refresh_open_windows()
 
-        g = Adw.PreferencesGroup(
-            title="Open windows",
-            description="Pick an app to set its size and position. Tip: float a window, drag it where you "
-                        "want it, then use Use current layout, or the Save focused window shortcut.")
-        if not by_cls:
-            g.add(Adw.ActionRow(title="No windows found"))
-        for cls in sorted(by_cls, key=str.lower):
-            g.add(self.app_row(cls, by_cls[cls]))
-        page.add(g)
-
-        saved = sorted({r["class"] for r in cfg["rules"]} - set(by_cls), key=str.lower)
-        g = Adw.PreferencesGroup(title="Saved apps (not open)")
-        for cls in saved:
-            g.add(self.app_row(cls, []))
+        g = Adw.PreferencesGroup()
         add = entry("Add an app by class name")
         add.set_show_apply_button(True)
         add.connect("apply", lambda r: r.get_text().strip() and self.open_app(r.get_text().strip(), []))
@@ -648,6 +656,67 @@ class Window(Adw.ApplicationWindow):
 
         page.add(self.default_group())
         return page
+
+    def refresh_open_windows(self, clients=None):
+        by_cls = {}
+        for c in (get_clients() if clients is None else clients):
+            if c["class"] != APP_ID:
+                by_cls.setdefault(c["class"], []).append(c)
+        g = Adw.PreferencesGroup(
+            title="Open windows",
+            description="Pick an app to set its size and position. Tip: float a window, drag it where you "
+                        "want it, then use Use current layout, or the Save focused window shortcut.")
+        if not by_cls:
+            g.add(Adw.ActionRow(title="No windows found"))
+        for cls in sorted(by_cls, key=str.lower):
+            g.add(self.app_row(cls, by_cls[cls]))
+        self.open_bin.set_child(g)
+        saved = sorted({r["class"] for r in self.cfg["rules"]} - set(by_cls), key=str.lower)
+        sg = Adw.PreferencesGroup(title="Saved apps (not open)")
+        for cls in saved:
+            sg.add(self.app_row(cls, []))
+        if not saved:
+            sg.add(Adw.ActionRow(title="None"))
+        self.saved_bin.set_child(sg)
+        return by_cls
+
+    # ---- live updates from Hyprland's event socket
+    def watch_windows(self):
+        import os
+        import socket
+        import threading
+        sig = os.environ.get("HYPRLAND_INSTANCE_SIGNATURE")
+        if not sig:
+            return
+        path = Path(os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}")) / "hypr" / sig / ".socket2.sock"
+        self._win_pending = False
+
+        def schedule():
+            if not self._win_pending:
+                self._win_pending = True
+                GLib.timeout_add(350, self.on_windows_changed)
+
+        def reader():
+            try:
+                with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
+                    s.connect(str(path))
+                    for line in s.makefile("r", errors="replace"):
+                        if line.split(">>", 1)[0] in ("openwindow", "closewindow", "windowtitlev2",
+                                                      "changefloatingmode", "movewindowv2"):
+                            GLib.idle_add(lambda: schedule() or False)
+            except OSError:
+                pass
+        threading.Thread(target=reader, daemon=True).start()
+
+    def on_windows_changed(self):
+        self._win_pending = False
+        clients = get_clients()
+        if getattr(self, "open_bin", None) is not None:
+            self.refresh_open_windows(clients)
+        dlg = getattr(self, "_app_dialog", None)
+        if dlg is not None:
+            dlg.refresh_live(clients)
+        return False
 
     def app_row(self, cls, wins):
         rules = [r for r in self.cfg["rules"] if r["class"] == cls]
