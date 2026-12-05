@@ -125,7 +125,7 @@ def set_floating(addr, on):
 # ---------------------------------------------------------------- apps assigned to workspaces
 def _pretty(regex):
     """'^(discord|vesktop)$' -> 'discord, vesktop'."""
-    r = re.sub(r"^\^|\$$", "", regex or "")
+    r = re.sub(r"^\^|\$$", "", (regex or "").removeprefix("(?i)"))
     r = r.strip("()")
     r = r.replace("\\.", ".").replace("[Ss]", "s")
     return ", ".join(p for p in r.split("|") if p) or regex
@@ -217,8 +217,65 @@ def effective_homes(cfg):
     return out
 
 
-def class_regex(name):
-    return "^(" + re.escape(name.strip()) + ")$"
+def class_regex(*names):
+    """Case-insensitive, full-match regex for one or more app class names."""
+    alts = []
+    for n in names:
+        n = (n or "").strip()
+        if n and n.lower() not in [a.lower() for a in alts]:
+            alts.append(n)
+    return "(?i)^(" + "|".join(re.escape(a) for a in alts) + ")$"
+
+
+def app_choices():
+    """Apps to offer: open windows first (their exact class), then installed apps.
+    Each entry: (label, [class names that app's windows may use])."""
+    out, seen = [], set()
+    for c in get_clients():
+        cls = c.get("class", "")
+        if cls and cls.lower() not in seen:
+            seen.add(cls.lower())
+            out.append((f"{cls} (open now)", [cls]))
+    try:
+        from gi.repository import Gio
+        apps = sorted(Gio.AppInfo.get_all(), key=lambda a: (a.get_display_name() or "").lower())
+        for a in apps:
+            if not a.should_show():
+                continue
+            stem = (a.get_id() or "").removesuffix(".desktop")
+            wm = a.get_string("StartupWMClass") if hasattr(a, "get_string") else None
+            names = [n for n in (wm, stem, stem.split(".")[-1]) if n]
+            if not names or any(n.lower() in seen for n in names):
+                continue
+            seen.update(n.lower() for n in names)
+            out.append((a.get_display_name() or stem, names))
+    except Exception:
+        pass
+    return out
+
+
+def class_matches(regex, cls):
+    try:
+        return re.fullmatch(regex.removeprefix("(?i)"), cls or "", re.I if regex.startswith("(?i)") else 0) is not None
+    except re.error:
+        return False
+
+
+def move_open_windows(homes):
+    """Send windows that are already open to their newly assigned workspace."""
+    pairs = []
+    for c in get_clients():
+        for h in homes:
+            if h.get("removed") or not h.get("class"):
+                continue
+            if class_matches(h["class"], c.get("class")):
+                t = f"address:{c['address']}"
+                sel = ws_selector(h["workspace"])
+                pairs.append((f"movetoworkspacesilent {sel},{t}",
+                              f'hl.dsp.window.move({{ workspace = {lua_q(sel)}, window = "{t}" }})'))
+                break
+    if pairs:
+        dispatch_many(pairs)
 
 
 def build_homes(homes):

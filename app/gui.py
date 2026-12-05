@@ -1025,6 +1025,8 @@ class Window(Adw.ApplicationWindow):
         cur, glob = current(extra)
         ws_names = sorted(cur, key=ws_sort_key)
         pending = {}  # app assignment changes, applied on Save
+        from wsbehave import app_choices, move_open_windows
+        choices = app_choices()
         top = Adw.PreferencesGroup(
             title="Workspace behaviour",
             description="How each workspace treats its windows. Each one starts from what it does now. "
@@ -1049,6 +1051,7 @@ class Window(Adw.ApplicationWindow):
                 homes_cfg[k] = h
             c["app_homes"] = list(homes_cfg.values())
             self.commit(c, "Workspace behaviour applied", rebuild=("wsbehave",))
+            move_open_windows(list(pending.values()))  # apps already open go there now too
         top.set_header_suffix(button("Save", save, "suggested-action"))
         page.add(top)
 
@@ -1105,19 +1108,36 @@ class Window(Adw.ApplicationWindow):
                     hr.set_subtitle("Removed. Press Save to apply; it will open wherever you start it.")
                 hr.add_suffix(button("", removed, "flat", "user-trash-symbolic", "Stop opening this app here"))
                 row.add_row(hr)
-            add_app = entry("Add an app to open here (class name, see the Windows page)")
-            add_app.set_show_apply_button(True)
+            labels = ["Choose an app…"] + [l for l, _ in choices]
+            pick = combo("Add an app to open here", labels, 0, "Open apps are listed first")
+            typed = entry("Or type its class name and press Enter")
+            typed.set_show_apply_button(True)
 
-            def on_add_app(r, ws=ws):
-                name = r.get_text().strip()
-                if not name:
-                    return
-                h = {"class": class_regex(name), "title": "", "workspace": ws, "silent": True, "removed": False}
+            def add_home(label, names, row=row, ws=ws):
+                h = {"class": class_regex(*names), "title": "", "workspace": ws, "silent": True, "removed": False}
                 pending[home_key(h)] = h
-                r.set_text("")
-                self.toast(f"{name} will open on workspace {ws}. Press Save to apply.")
-            add_app.connect("apply", on_add_app)
-            row.add_row(add_app)
+                nr = Adw.ActionRow(title=esc(label), subtitle="Not saved yet · press Save at the top")
+                nr.add_prefix(Gtk.Image.new_from_icon_name("list-add-symbolic"))
+                row.add_row(nr)
+                self.toast(f"{label} will open on workspace {ws} once you press Save")
+
+            def on_pick(r, _p, add_home=add_home):
+                i = r.get_selected()
+                if i > 0:
+                    label, names = choices[i - 1]
+                    add_home(label.removesuffix(" (open now)"), names)
+                    GLib.idle_add(lambda: r.set_selected(0) or False)
+            pick.connect("notify::selected", on_pick)
+
+            def on_typed(r, *_a, add_home=add_home):
+                name = r.get_text().strip()
+                if name:
+                    add_home(name, [name])
+                    r.set_text("")
+            typed.connect("apply", on_typed)
+            typed.connect("entry-activated", on_typed)
+            row.add_row(pick)
+            row.add_row(typed)
             if mine:
                 row.set_subtitle(row.get_subtitle() + esc(" · apps: " + ", ".join(h["label"] for h in mine)))
             own.bind_property("active", gi, "sensitive", GObject.BindingFlags.SYNC_CREATE)
