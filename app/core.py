@@ -14,7 +14,7 @@ import uuid
 from pathlib import Path
 
 APP_ID = "dev.ptdev.Hyprsidius"
-VERSION = "5.9.3"
+VERSION = "5.9.4"
 CONFIG_VERSION = 3  # bump with a migration in _migrate() whenever the settings format changes
 XDG_CONFIG = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
 RUNTIME = Path(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}")
@@ -1162,13 +1162,33 @@ def _vtuple(v):
     return tuple(int(x) for x in re.findall(r"\d+", v)[:3])
 
 
-def latest_version(timeout=6):
-    """Newest version on GitHub, or None if it can't be reached."""
+def _gh(url, accept, timeout):
     import urllib.request
+    req = urllib.request.Request(url, headers={"Accept": accept, "User-Agent": "hyprsidius",
+                                               "Cache-Control": "no-cache"})
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        return r.read().decode().strip()
+
+
+def latest_commit(timeout=6):
+    """Newest commit on main, straight from GitHub's API (not the 5-minute file cache)."""
     try:
-        url = f"https://raw.githubusercontent.com/{REPO}/main/VERSION"
-        with urllib.request.urlopen(url, timeout=timeout) as r:
-            return r.read().decode().strip() or None
+        return _gh(f"https://api.github.com/repos/{REPO}/commits/main", "application/vnd.github.sha", timeout) or None
+    except Exception:
+        return None
+
+
+def latest_version(timeout=6):
+    """Newest version on GitHub, or None if it can't be reached. Uses the API first, because
+    raw.githubusercontent.com serves files from a cache for up to 5 minutes after a release."""
+    try:
+        return _gh(f"https://api.github.com/repos/{REPO}/contents/VERSION?ref=main",
+                   "application/vnd.github.raw", timeout) or None
+    except Exception:
+        pass
+    try:  # API limit reached or blocked: the cached file, asked for with a unique address
+        return _gh(f"https://raw.githubusercontent.com/{REPO}/main/VERSION?t={int(time.time())}",
+                   "text/plain", timeout) or None
     except Exception:
         return None
 
@@ -1186,10 +1206,12 @@ def update_in_place(timeout=60):
     import urllib.request
     try:
         with tempfile.TemporaryDirectory(prefix="hyprsidius-update-") as tmp:
-            url = f"https://github.com/{REPO}/archive/refs/heads/main.tar.gz"
+            sha = latest_commit()  # the exact newest commit, so a fresh release is never missed
+            ref = sha or "refs/heads/main"
+            url = f"https://github.com/{REPO}/archive/{ref}.tar.gz"
             with urllib.request.urlopen(url, timeout=timeout) as r, tarfile.open(fileobj=r, mode="r|gz") as tf:
                 tf.extractall(tmp, filter="data")
-            src = Path(tmp) / "hyprsidius-main"
+            src = next(Path(tmp).glob("hyprsidius-*"))
             res = subprocess.run(["bash", "./install.sh"], cwd=src, stdin=subprocess.DEVNULL,
                                  capture_output=True, text=True, timeout=180,
                                  env={**os.environ, "HYPRSIDIUS_IN_APP": "1"})
