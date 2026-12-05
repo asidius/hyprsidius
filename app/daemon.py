@@ -93,25 +93,54 @@ def run_daemon():
                                                                                     "fullscreen", "maximize")):
                 if opened and retry:  # a float rule may land a moment later
                     threading.Timer(0.15, handle, (addr, opened, False)).start()
+                elif opened:
+                    log(f"open {c.get('class')}: tiled, no float rule matched")
                 return
             if not rule:
                 if opened and retry:  # titles are often set just after opening
                     threading.Timer(0.25, handle, (addr, opened, False)).start()
+                elif opened:
+                    log(f"open {c.get('class')} '{c.get('title', '')[:40]}': no rule matched")
                 return
             if opened and rule.get("size"):
                 # Chromium/Electron apps (Helium, Discord, ...) open at their own remembered size and only
                 # obey the rule's size on the next resize, so check again once they've drawn and fix it.
-                for delay in (0.4, 1.2, 2.5):
-                    threading.Timer(delay, recheck, (addr, rule)).start()
+                log(f"open {c.get('class')} '{c.get('title', '')[:40]}' size {c['size']} rule {rule.get('id')}")
+                for delay, nudge in ((0.4, True), (1.2, True), (2.5, False)):
+                    threading.Timer(delay, recheck, (addr, rule, nudge)).start()
             if opened and already_applied(c, rule):  # native rule already placed it
                 return
             state["recent"][addr] = now
         apply_rule(addr, rule, client=c)
 
-    def recheck(addr, rule):
+    def recheck(addr, rule, nudge=False):
         c = find_client(addr)
-        if c and c.get("floating") and not c.get("fullscreen") and not already_applied(c, rule):
+        if not c or not c.get("floating") or c.get("fullscreen"):
+            return
+        if not already_applied(c, rule):
+            log(f"recheck {c.get('class')}: was {c['size']}, fixing")
             apply_rule(addr, rule, client=c)
+        elif nudge:
+            # Hyprland can report the right size while Chromium still draws at its own remembered size;
+            # a 1px resize and back makes the app redraw at the size it was given
+            from core import dispatch_many, normalize
+            w, h = c["size"]
+            lw = f'window = "address:{addr}"'
+            pairs = [(f"resizewindowpixel exact {w - 1} {h},address:{addr}",
+                      f"hl.dsp.window.resize({{ x = {w - 1}, y = {h}, relative = false, {lw} }})"),
+                     (f"resizewindowpixel exact {w} {h},address:{addr}",
+                      f"hl.dsp.window.resize({{ x = {w}, y = {h}, relative = false, {lw} }})")]
+            if normalize(rule)["position"] == "center":
+                pairs.append(("centerwindow 1", f"hl.dsp.window.center({{ {lw} }})"))
+            dispatch_many(pairs)
+            log(f"nudge {c.get('class')} at {w}x{h}")
+
+    def log(msg):
+        try:
+            with open(RUNTIME / "hyprsidius-daemon.log", "a") as f:
+                f.write(time.strftime("%H:%M:%S ") + msg + "\n")
+        except OSError:
+            pass
 
     cfg()
     check_profile()
