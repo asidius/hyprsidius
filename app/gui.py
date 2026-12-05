@@ -118,22 +118,25 @@ class ColorButton(Gtk.Button):
 
     def _draw(self, _a, cr, w, h):
         import math
-        r = 4
-        cr.new_sub_path()
-        for x, y, a in ((w - r, r, -90), (w - r, h - r, 0), (r, h - r, 90), (r, r, 180)):
-            cr.arc(x, y, r, math.radians(a), math.radians(a + 90))
-        cr.close_path()
+
+        def rounded():
+            r = 4
+            cr.new_sub_path()
+            for x, y, a in ((w - r, r, -90), (w - r, h - r, 0), (r, h - r, 90), (r, r, 180)):
+                cr.arc(x, y, r, math.radians(a), math.radians(a + 90))
+            cr.close_path()
         cr.save()
-        cr.clip_preserve()
+        rounded()
+        cr.clip()
         for i in range(0, w, 6):  # checks show through see-through colours
             for j in range(0, h, 6):
-                cr.set_source_rgb(*((0.8,) * 3 if (i + j) // 6 % 2 else (0.55,) * 3))
+                cr.set_source_rgb(*((0.8,) * 3 if (i // 6 + j // 6) % 2 else (0.55,) * 3))
                 cr.rectangle(i, j, 6, 6)
                 cr.fill()
-        cr.restore()
         c = self.rgba
         cr.set_source_rgba(c.red, c.green, c.blue, c.alpha)
-        cr.fill()
+        cr.paint()
+        cr.restore()
 
     def get_rgba(self):
         return self.rgba
