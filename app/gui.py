@@ -1,0 +1,1430 @@
+"""Hyprsidius settings app (GTK4 + libadwaita)."""
+
+import copy
+import re
+from pathlib import Path
+
+import gi
+
+gi.require_version("Gtk", "4.0")
+gi.require_version("Adw", "1")
+from gi.repository import Adw, Gdk, Gio, GLib, GObject, Gtk  # noqa: E402
+
+import actions  # noqa: E402
+from core import (ANCHOR_LABELS, ANCHORS, APP_ID, CONFIG_FILE, LUA_CONF, POSITION_LABELS,  # noqa: E402
+                  POSITIONS, UNIT_LABELS, UNITS, VERSION, active_profile, apply_rule, capture,
+                  conf_file, current_monitor_names, find_client, get_clients, has_autostart,
+                  has_rules_include, hypr_json, load_config, mon_geom, normalize, pid_alive,
+                  rule_matches, save_config, set_autostart, set_rules_include, spawn, start_daemon,
+                  start_tray, stop_daemon, stop_tray, sync_rules, tray_alive, tray_available, THEMES,
+                  installed_theme, theme_installed, theme_job, APPS, app_installed, app_version,
+                  app_source, app_job, BACKUP_DIR, set_x11_primary, app_status, place_workspaces,
+                  apps_job)
+
+esc = GLib.markup_escape_text
+ROTATIONS = ["Normal", "90°", "180°", "270°", "Flipped", "Flipped 90°", "Flipped 180°", "Flipped 270°"]
+VRR = ["Off", "On", "Fullscreen only", "Fullscreen games and video"]
+MODE_SPECIAL = [("preferred", "Preferred"), ("highres", "Highest resolution"),
+                ("highrr", "Highest refresh rate")]
+
+
+# ---------------------------------------------------------------- widget helpers
+def spin(title, value, lo, hi, step=10, digits=0, subtitle=None):
+    r = Adw.SpinRow.new_with_range(lo, hi, step)
+    r.set_title(title)
+    r.set_digits(digits)
+    r.set_value(float(value))
+    if subtitle:
+        r.set_subtitle(subtitle)
+    return r
+
+
+def set_spin_range(r, lo, hi, step, digits):
+    adj = r.get_adjustment()
+    adj.set_lower(lo)
+    adj.set_upper(hi)
+    adj.set_step_increment(step)
+    r.set_digits(digits)
+
+
+def combo(title, labels, index=0, subtitle=None):
+    r = Adw.ComboRow(title=title, model=Gtk.StringList.new([str(l) for l in labels]))
+    r.set_selected(max(0, min(index, len(labels) - 1)))
+    if subtitle:
+        r.set_subtitle(subtitle)
+    return r
+
+
+def switch(title, active, subtitle=None):
+    r = Adw.SwitchRow(title=title, active=bool(active))
+    if subtitle:
+        r.set_subtitle(subtitle)
+    return r
+
+
+def entry(title, text=""):
+    r = Adw.EntryRow(title=title)
+    r.set_text(str(text or ""))
+    return r
+
+
+def button(label, cb, style=None, icon=None, tooltip=None):
+    b = Gtk.Button(valign=Gtk.Align.CENTER)
+    if icon:
+        b.set_icon_name(icon)
+    else:
+        b.set_label(label)
+    if style:
+        b.add_css_class(style)
+    if tooltip:
+        b.set_tooltip_text(tooltip)
+    b.connect("clicked", lambda *_: cb())
+    return b
+
+
+def button_row(*buttons):
+    box = Gtk.Box(spacing=8, halign=Gtk.Align.END, margin_top=10, margin_bottom=10,
+                  margin_start=12, margin_end=12)
+    for b in buttons:
+        box.append(b)
+    return box
+
+
+def rgba_from(s):
+    c = Gdk.RGBA()
+    m = re.match(r"rgba?\(([0-9a-fA-F]{6})([0-9a-fA-F]{2})?\)", s or "")
+    if m:
+        h = m[1] + (m[2] or "ff")
+        c.red, c.green, c.blue, c.alpha = (int(h[i:i + 2], 16) / 255 for i in (0, 2, 4, 6))
+    else:
+        c.parse("#33ccff")
+    return c
+
+
+def rgba_to(c):
+    return "rgba(%02x%02x%02x%02x)" % tuple(round(v * 255) for v in (c.red, c.green, c.blue, c.alpha))
+
+
+def color_row(title, value):
+    row = Adw.ActionRow(title=title)
+    btn = Gtk.ColorDialogButton(dialog=Gtk.ColorDialog(with_alpha=True), valign=Gtk.Align.CENTER)
+    btn.set_rgba(rgba_from(value))
+    row.add_suffix(btn)
+    row.get_value = lambda: rgba_to(btn.get_rgba())
+    return row
+
+
+def app_icon(cls):
+    img = None
+    cands = [cls, cls.lower(), cls.split(".")[-1].lower()]
+    for n in cands:
+        try:
+            info = Gio.DesktopAppInfo.new(f"{n}.desktop")
+        except TypeError:
+            info = None
+        if info and info.get_icon():
+            img = Gtk.Image.new_from_gicon(info.get_icon())
+            break
+    if not img:
+        theme = Gtk.IconTheme.get_for_display(Gdk.Display.get_default())
+        name = next((n for n in cands if theme.has_icon(n)), "application-x-executable")
+        img = Gtk.Image.new_from_icon_name(name)
+    img.set_pixel_size(32)
+    return img
+
+
+def rule_summary(r):
+    u = "%" if r["size_unit"] == "%" else ""
+    bits = []
+    if r["title"]:
+        bits.append(f"title has “{r['title']}”")
+    if r["size"]:
+        bits.append(f"{_n(r['width'])}{u} × {_n(r['height'])}{u}")
+    if r["position"] == "center":
+        bits.append("centered")
+    elif r["position"] == "saved":
+        pu = "%" if r["pos_unit"] == "%" else ""
+        bits.append(f"{_n(r['x'])}{pu}, {_n(r['y'])}{pu} from {r['anchor'].replace('-', ' ')}")
+    if r["on_open"]:
+        bits.append("on open")
+    if str(r["workspace"]).strip():
+        bits.append(f"workspace {r['workspace']}")
+    if r["profile"]:
+        bits.append(f"profile {r['profile']}")
+    if r["pin"]:
+        bits.append("pinned")
+    if not r["enabled"]:
+        bits.append("off")
+    return ", ".join(bits) or "nothing set"
+
+
+def _n(v):
+    f = float(v)
+    return str(int(f)) if f == int(f) else f"{f:g}"
+
+
+MOD_MASKS = [(Gdk.ModifierType.SUPER_MASK, "SUPER"), (Gdk.ModifierType.CONTROL_MASK, "CTRL"),
+             (Gdk.ModifierType.ALT_MASK, "ALT"), (Gdk.ModifierType.SHIFT_MASK, "SHIFT")]
+MOD_KEYS = {"Super_L", "Super_R", "Control_L", "Control_R", "Alt_L", "Alt_R", "Shift_L", "Shift_R",
+            "Meta_L", "Meta_R", "ISO_Level3_Shift", "Hyper_L", "Hyper_R"}
+
+
+# ---------------------------------------------------------------- rule editor
+class RuleEditor:
+    """Rows for one rule inside an app dialog."""
+
+    def __init__(self, dialog, rule, index, wins):
+        self.d, self.r, self.wins = dialog, normalize(rule), wins
+        r = self.r
+        cfg = dialog.win.cfg
+        self.profiles = [""] + sorted(cfg["profiles"])
+        g = self.group = Adw.PreferencesGroup(title=f"Rule {index + 1}",
+                                              description=esc(rule_summary(r)))
+        hdr = Gtk.Box(spacing=6)
+        if index > 0:
+            hdr.append(button("", lambda: dialog.move_rule(index, -1), "flat",
+                              "go-up-symbolic", "Move up (earlier rules win)"))
+        hdr.append(button("", lambda: dialog.remove_rule(index), "flat", "user-trash-symbolic",
+                          "Delete rule"))
+        g.set_header_suffix(hdr)
+
+        self.enabled = switch("Enabled", r["enabled"])
+        self.profile = combo("Layout profile", ["All setups"] + self.profiles[1:],
+                             self.profiles.index(r["profile"]) if r["profile"] in self.profiles else 0,
+                             "Only use this rule with a certain monitor setup")
+        self.title = entry("Only if window title contains (blank for any)", r["title"])
+        self.ws = entry("Only on workspace (blank for any)", r["workspace"])
+        self.on_open = switch("Apply when it opens", r["on_open"],
+                              "Place the app as it launches, if it opens floating or on the set workspace")
+
+        self.size = switch("Set size", r["size"])
+        self.size_unit = combo("Size in", UNIT_LABELS, UNITS.index(r["size_unit"]))
+        self.w = spin("Width", r["width"], 1, 10000)
+        self.h = spin("Height", r["height"], 1, 10000)
+        self._size_ranges()
+
+        self.pos = combo("Position", POSITION_LABELS, POSITIONS.index(r["position"]))
+        self.anchor = combo("Measure from", ANCHOR_LABELS, ANCHORS.index(r["anchor"]),
+                            "Which corner of the screen the offsets count from")
+        self.pos_unit = combo("Offsets in", UNIT_LABELS, UNITS.index(r["pos_unit"]))
+        self.x = spin("Horizontal offset", r["x"], -10000, 10000)
+        self.y = spin("Vertical offset", r["y"], -10000, 10000)
+        self._pos_ranges()
+
+        self.pin = switch("Show on all workspaces", r["pin"], "Pins the window")
+        self.opacity = spin("Opacity", r["opacity"], 0.1, 1.0, 0.05, 2, "1.00 = fully opaque")
+        self.no_anim = switch("Turn off animations", r["no_anim"])
+        self.border = switch("Custom border", r["border"], "Overrides the border for this app")
+        self.border_size = spin("Border size", r["border_size"], 0, 20, 1)
+        self.border_color = color_row("Border colour", r["border_color"])
+
+        for row in (self.enabled, self.profile, self.title, self.ws, self.on_open, self.size,
+                    self.size_unit, self.w, self.h, self.pos, self.anchor, self.pos_unit, self.x,
+                    self.y, self.pin, self.opacity, self.no_anim, self.border, self.border_size,
+                    self.border_color):
+            g.add(row)
+
+        for row in (self.size_unit, self.w, self.h):
+            self.size.bind_property("active", row, "sensitive", GObject.BindingFlags.SYNC_CREATE)
+        for row in (self.border_size, self.border_color):
+            self.border.bind_property("active", row, "sensitive", GObject.BindingFlags.SYNC_CREATE)
+        self.pos.connect("notify::selected", lambda *_: self._pos_sensitive())
+        self._pos_sensitive()
+        self.size_unit.connect("notify::selected", lambda *_: self._convert_size())
+        self.pos_unit.connect("notify::selected", lambda *_: self._convert_pos())
+        self._last_size_unit = r["size_unit"]
+        self._last_pos_unit = r["pos_unit"]
+
+        if wins:
+            g.add(button_row(
+                button("Use current layout", self.use_current, tooltip="Copy the open window's size and position"),
+                button("Test", self.test, tooltip="Float the window and apply this rule now")))
+
+    # unit handling
+    def _mon_size(self):
+        mons = hypr_json("monitors")
+        c = self.wins[0] if self.wins else None
+        m = next((m for m in mons if c and m.get("id") == c.get("monitor")), mons[0] if mons else None)
+        _, _, mw, mh = mon_geom(m) if m else (0, 0, 1920, 1080)
+        return mw, mh
+
+    def _size_ranges(self):
+        if UNITS[self.size_unit.get_selected()] == "%":
+            for r in (self.w, self.h):
+                set_spin_range(r, 1, 100, 1, 1)
+        else:
+            for r in (self.w, self.h):
+                set_spin_range(r, 50, 10000, 10, 0)
+
+    def _pos_ranges(self):
+        if UNITS[self.pos_unit.get_selected()] == "%":
+            for r in (self.x, self.y):
+                set_spin_range(r, -100, 100, 1, 1)
+        else:
+            for r in (self.x, self.y):
+                set_spin_range(r, -10000, 10000, 10, 0)
+
+    def _convert_size(self):
+        new = UNITS[self.size_unit.get_selected()]
+        if new == self._last_size_unit:
+            return
+        mw, mh = self._mon_size()
+        w, h = self.w.get_value(), self.h.get_value()
+        self._size_ranges()
+        if new == "%":
+            self.w.set_value(round(w / mw * 100, 1))
+            self.h.set_value(round(h / mh * 100, 1))
+        else:
+            self.w.set_value(round(w * mw / 100))
+            self.h.set_value(round(h * mh / 100))
+        self._last_size_unit = new
+
+    def _convert_pos(self):
+        new = UNITS[self.pos_unit.get_selected()]
+        if new == self._last_pos_unit:
+            return
+        mw, mh = self._mon_size()
+        x, y = self.x.get_value(), self.y.get_value()
+        self._pos_ranges()
+        if new == "%":
+            self.x.set_value(round(x / mw * 100, 1))
+            self.y.set_value(round(y / mh * 100, 1))
+        else:
+            self.x.set_value(round(x * mw / 100))
+            self.y.set_value(round(y * mh / 100))
+        self._last_pos_unit = new
+
+    def _pos_sensitive(self):
+        on = POSITIONS[self.pos.get_selected()] == "saved"
+        for row in (self.anchor, self.pos_unit, self.x, self.y):
+            row.set_sensitive(on)
+
+    def values(self):
+        def num(row, unit):
+            v = row.get_value()
+            return round(v, 1) if unit == "%" else int(round(v))
+        su, pu = UNITS[self.size_unit.get_selected()], UNITS[self.pos_unit.get_selected()]
+        r = dict(self.r)
+        r.update({
+            "enabled": self.enabled.get_active(), "profile": self.profiles[self.profile.get_selected()],
+            "title": self.title.get_text().strip(), "workspace": self.ws.get_text().strip(),
+            "on_open": self.on_open.get_active(), "size": self.size.get_active(), "size_unit": su,
+            "width": num(self.w, su), "height": num(self.h, su),
+            "position": POSITIONS[self.pos.get_selected()], "anchor": ANCHORS[self.anchor.get_selected()],
+            "pos_unit": pu, "x": num(self.x, pu), "y": num(self.y, pu), "pin": self.pin.get_active(),
+            "opacity": round(self.opacity.get_value(), 2), "no_anim": self.no_anim.get_active(),
+            "border": self.border.get_active(), "border_size": int(self.border_size.get_value()),
+            "border_color": self.border_color.get_value()})
+        return normalize(r)
+
+    def _window(self):
+        cur = [find_client(w["address"]) for w in self.wins]
+        cur = [c for c in cur if c]
+        prof = active_profile(self.d.win.cfg)
+        v = self.values()
+        v["enabled"] = True
+        return next((c for c in cur if rule_matches(v, c, prof)), cur[0] if cur else None)
+
+    def use_current(self):
+        c = self._window()
+        if not c:
+            return self.d.win.toast("That window has closed")
+        v = self.values()
+        cap = capture(c, v)
+        self.r["monitor"] = cap["monitor"]
+        self.w.set_value(cap["width"])
+        self.h.set_value(cap["height"])
+        self.x.set_value(cap["x"])
+        self.y.set_value(cap["y"])
+        self.size.set_active(True)
+        self.pos.set_selected(POSITIONS.index("saved"))
+        self.d.win.toast("Copied the window's layout. Press Save to keep it.")
+
+    def test(self):
+        c = self._window()
+        if not c:
+            return self.d.win.toast("That window has closed")
+        apply_rule(c["address"], self.values(), make_float=True, focus=True)
+
+
+class AppDialog(Adw.Dialog):
+    """Edit every rule for one app. Nothing is kept until Save is pressed."""
+
+    def __init__(self, win, cls, wins):
+        super().__init__(title=cls, content_width=620, content_height=760)
+        self.win, self.cls, self.wins = win, cls, wins
+        self.rules = [copy.deepcopy(r) for r in win.cfg["rules"] if r["class"] == cls]
+        if not self.rules:
+            base = {"class": cls}
+            if wins:
+                base.update(capture(wins[0], normalize(base)))
+            self.rules = [normalize(base)]
+        self.editors = []
+        view = Adw.ToolbarView()
+        hb = Adw.HeaderBar(show_end_title_buttons=False, show_start_title_buttons=False)
+        hb.pack_start(button("Cancel", self.close))
+        hb.pack_end(button("Save", self.save, "suggested-action"))
+        view.add_top_bar(hb)
+        self.holder = Adw.Bin()
+        view.set_content(self.holder)
+        self.set_child(view)
+        self.build()
+
+    def collect(self):
+        if self.editors:
+            self.rules = [e.values() for e in self.editors]
+
+    def build(self):
+        page = Adw.PreferencesPage()
+        intro = Adw.PreferencesGroup(
+            description="Rules are checked top to bottom and the first one that fits a window is used. "
+                        "Add more rules to treat windows with different titles differently.")
+        page.add(intro)
+        self.editors = []
+        for i, r in enumerate(self.rules):
+            e = RuleEditor(self, r, i, self.wins)
+            self.editors.append(e)
+            page.add(e.group)
+        g = Adw.PreferencesGroup()
+        g.add(button_row(button("Add rule", self.add_rule)))
+        page.add(g)
+        self.holder.set_child(page)
+
+    def add_rule(self):
+        self.collect()
+        base = {"class": self.cls}
+        if self.wins:
+            base.update(capture(self.wins[0], normalize(base)))
+        self.rules.append(normalize(base))
+        self.build()
+
+    def remove_rule(self, i):
+        self.collect()
+        self.rules.pop(i)
+        self.build()
+
+    def move_rule(self, i, d):
+        self.collect()
+        j = i + d
+        if 0 <= j < len(self.rules):
+            self.rules[i], self.rules[j] = self.rules[j], self.rules[i]
+        self.build()
+
+    def save(self):
+        self.collect()
+        cfg = load_config()
+        idx = next((i for i, r in enumerate(cfg["rules"]) if r["class"] == self.cls), len(cfg["rules"]))
+        rest = [r for r in cfg["rules"] if r["class"] != self.cls]
+        idx = min(idx, len(rest))
+        cfg["rules"] = rest[:idx] + self.rules + rest[idx:]
+        self.win.commit(cfg, f"Saved {self.cls}")
+        self.close()
+
+
+# ---------------------------------------------------------------- main window
+class Window(Adw.ApplicationWindow):
+    def __init__(self, app):
+        super().__init__(application=app, title="Hyprsidius")
+        self.set_default_size(980, 800)
+        self.cfg = load_config()
+        self._sync = False
+        self._recording = None
+
+        self.toasts = Adw.ToastOverlay()
+        self.stack = Gtk.Stack(transition_type=Gtk.StackTransitionType.CROSSFADE, hexpand=True)
+        sidebar = Gtk.StackSidebar(stack=self.stack, width_request=190)
+        box = Gtk.Box()
+        box.append(sidebar)
+        box.append(Gtk.Separator(orientation=Gtk.Orientation.VERTICAL))
+        box.append(self.stack)
+
+        header = Adw.HeaderBar()
+        title = Gtk.Box(spacing=8)
+        logo = Gtk.Image.new_from_icon_name("hyprsidius")
+        logo.set_pixel_size(22)
+        title.append(logo)
+        name = Gtk.Label(label="Hyprsidius")
+        name.add_css_class("heading")
+        title.append(name)
+        header.set_title_widget(title)
+        header.pack_start(button("", self.refresh_all, "flat", "view-refresh-symbolic", "Refresh"))
+        view = Adw.ToolbarView()
+        view.add_top_bar(header)
+        self.banner = Adw.Banner(button_label="Update")
+        self.banner.connect("button-clicked", lambda *_: self.do_update())
+        view.add_top_bar(self.banner)
+        view.set_content(box)
+        self.toasts.set_child(view)
+        self.set_content(self.toasts)
+
+        self.pages = {}
+        for key, title, builder in (("windows", "Windows", self.build_windows),
+                                    ("scenes", "Scenes", self.build_scenes),
+                                    ("profiles", "Profiles", self.build_profiles),
+                                    ("apps", "Apps", self.build_apps),
+                                    ("themes", "Themes", self.build_themes),
+                                    ("appearance", "Borders and gaps", self.build_appearance),
+                                    ("monitors", "Monitors", self.build_monitors),
+                                    ("settings", "Settings", self.build_settings)):
+            holder = Adw.Bin()
+            self.stack.add_titled(holder, key, title)
+            self.pages[key] = (holder, builder)
+            self.rebuild(key)
+
+        keys = Gtk.EventControllerKey(propagation_phase=Gtk.PropagationPhase.CAPTURE)
+        keys.connect("key-pressed", self.on_key)
+        self.add_controller(keys)
+        self.connect("notify::is-active", self.on_active)
+        GLib.timeout_add_seconds(3, lambda: self.sync_switches() or True)
+        self.check_updates(quiet=True)
+
+    # ---- updates
+    def check_updates(self, quiet=False):
+        import threading
+        from core import update_available
+
+        def work():
+            v = update_available()
+            GLib.idle_add(lambda: self._update_result(v, quiet) or False)
+        threading.Thread(target=work, daemon=True).start()
+
+    def _update_result(self, v, quiet):
+        if v:
+            self.banner.set_title(f"Hyprsidius {v} is available. Your settings are kept when you update.")
+            self.banner.set_revealed(True)
+        elif not quiet:
+            self.toast(f"You have the latest version ({VERSION})")
+
+    def do_update(self):
+        from core import run_update
+        if not run_update():
+            return self.toast("No terminal found. Install kitty or foot.")
+        self.banner.set_revealed(False)
+        self.toast("Updating in a terminal window")
+
+    # ---- shared
+    def toast(self, msg):
+        self.toasts.add_toast(Adw.Toast(title=esc(msg), timeout=3))
+
+    def rebuild(self, key):
+        holder, builder = self.pages[key]
+        holder.set_child(builder())
+
+    def refresh_all(self):
+        self.cfg = load_config()
+        for k in self.pages:
+            self.rebuild(k)
+
+    def on_active(self, *_):
+        if self.props.is_active and not self.get_visible_dialog():
+            self.cfg = load_config()
+            self.rebuild("windows")
+            if getattr(self, "_job", False):  # back from an install window: show the new state
+                self._job = False
+                for k in ("apps", "themes", "appearance"):
+                    self.rebuild(k)
+
+    def commit(self, cfg, msg=None, rebuild=("windows",)):
+        """Save settings, regenerate the Hyprland file and reload."""
+        save_config(cfg)
+        self.cfg = load_config()
+        added = False
+        if LUA_CONF.exists():
+            added = sync_rules(self.cfg, ensure_include=not self.cfg.get("integration_off"))
+        if msg:
+            self.toast(msg + (" (Hyprland integration turned on)" if added else ""))
+        for k in rebuild:
+            GLib.idle_add(lambda k=k: self.rebuild(k) or False)
+
+    # ---- key recording for shortcut fields
+    def record_into(self, row):
+        self._recording = row
+        self.toast("Press the key combination now")
+
+    def on_key(self, ctrl, keyval, keycode, state):
+        if not self._recording:
+            return False
+        name = Gdk.keyval_name(keyval) or ""
+        if name in MOD_KEYS:
+            return True
+        if name == "Escape":
+            self._recording = None
+            self.toast("Cancelled")
+            return True
+        mods = [label for mask, label in MOD_MASKS if state & mask]
+        key = name.upper() if len(name) == 1 else name
+        self._recording.set_text(" + ".join([*mods, key]))
+        self._recording = None
+        return True
+
+    def shortcut_row(self, title, value):
+        row = entry(title, value)
+        row.add_suffix(button("", lambda: self.record_into(row), "flat", "input-keyboard-symbolic",
+                              "Record a key combination"))
+        return row
+
+    # ---- windows page
+    def build_windows(self):
+        page = Adw.PreferencesPage()
+        cfg = self.cfg
+        by_cls = {}
+        for c in get_clients():
+            if c["class"] != APP_ID:
+                by_cls.setdefault(c["class"], []).append(c)
+
+        g = Adw.PreferencesGroup(
+            title="Open windows",
+            description="Pick an app to set its size and position. Tip: float a window, drag it where you "
+                        "want it, then use Use current layout, or the Save focused window shortcut.")
+        if not by_cls:
+            g.add(Adw.ActionRow(title="No windows found"))
+        for cls in sorted(by_cls, key=str.lower):
+            g.add(self.app_row(cls, by_cls[cls]))
+        page.add(g)
+
+        saved = sorted({r["class"] for r in cfg["rules"]} - set(by_cls), key=str.lower)
+        g = Adw.PreferencesGroup(title="Saved apps (not open)")
+        for cls in saved:
+            g.add(self.app_row(cls, []))
+        add = entry("Add an app by class name")
+        add.set_show_apply_button(True)
+        add.connect("apply", lambda r: r.get_text().strip() and self.open_app(r.get_text().strip(), []))
+        g.add(add)
+        page.add(g)
+
+        page.add(self.default_group())
+        return page
+
+    def app_row(self, cls, wins):
+        rules = [r for r in self.cfg["rules"] if r["class"] == cls]
+        row = Adw.ActionRow(title=esc(cls), activatable=True)
+        row.add_prefix(app_icon(cls))
+        sub = []
+        if wins:
+            w = wins[0]
+            t = (w.get("title") or "").strip()
+            if t:
+                sub.append(esc(t[:70]))
+            ws = (w.get("workspace") or {}).get("name", "?")
+            line = (f"Now {w['size'][0]} × {w['size'][1]}, {'floating' if w.get('floating') else 'tiled'}, "
+                    f"workspace {esc(str(ws))}")
+            if len(wins) > 1:
+                line += f" · {len(wins)} windows"
+            sub.append(line)
+        if rules:
+            sub.append(f"<b>{len(rules)} rule{'s' if len(rules) > 1 else ''}:</b> " + esc(rule_summary(rules[0])))
+        row.set_subtitle("\n".join(sub) or "No rules yet")
+        row.add_suffix(Gtk.Image.new_from_icon_name("go-next-symbolic"))
+        row.connect("activated", lambda *_: self.open_app(cls, wins))
+        return row
+
+    def open_app(self, cls, wins):
+        AppDialog(self, cls, wins).present(self)
+
+    def default_group(self):
+        d = self.cfg["default"]
+        g = Adw.PreferencesGroup(title="Other apps",
+                                 description="Size for floating apps that have no rules of their own.")
+        en = switch("Resize other apps too", d["enabled"])
+        w, h = spin("Width", d["width"], 50, 10000), spin("Height", d["height"], 50, 10000)
+        c = switch("Center on screen", d["position"] == "center")
+        for r in (en, w, h, c):
+            g.add(r)
+
+        def save():
+            cfg = load_config()
+            cfg["default"] = normalize({"enabled": en.get_active(), "size": True, "size_unit": "px",
+                                        "width": int(w.get_value()), "height": int(h.get_value()),
+                                        "position": "center" if c.get_active() else "none"})
+            self.commit(cfg, "Saved size for other apps", rebuild=())
+        g.set_header_suffix(button("Save", save, "suggested-action"))
+        return g
+
+    # ---- scenes page
+    def build_scenes(self):
+        page = Adw.PreferencesPage()
+        cfg = self.cfg
+        wss = sorted({(w.get("name") or str(w.get("id"))) for w in hypr_json("workspaces")
+                      if (w.get("id") or 0) > 0}, key=lambda s: (not s.isdigit(), int(s) if s.isdigit() else 0, s))
+        act = (hypr_json("activeworkspace") or {})
+        act_name = act.get("name") or str(act.get("id", ""))
+
+        g = Adw.PreferencesGroup(
+            title="Save a scene",
+            description="A scene remembers every floating window on a workspace. Restoring it moves "
+                        "open apps back into place and launches any that are closed.")
+        ws_row = combo("Workspace", wss or ["1"], wss.index(act_name) if act_name in wss else 0)
+        name_row = entry("Scene name")
+
+        def save():
+            ws = (wss or ["1"])[ws_row.get_selected()]
+            name = name_row.get_text().strip() or f"Workspace {ws}"
+            n = actions.scene_save(name, ws)
+            self.cfg = load_config()
+            self.commit(self.cfg, f"Saved scene “{name}” with {n} window{'s' if n != 1 else ''}",
+                        rebuild=("scenes",))
+        g.add(ws_row)
+        g.add(name_row)
+        g.add(button_row(button("Save scene", save, "suggested-action")))
+        page.add(g)
+
+        g = Adw.PreferencesGroup(title="Scenes")
+        if not cfg["scenes"]:
+            g.add(Adw.ActionRow(title="No scenes yet"))
+        for name in sorted(cfg["scenes"]):
+            s = cfg["scenes"][name]
+            row = Adw.ExpanderRow(title=esc(name),
+                                  subtitle=f"Workspace {esc(s['workspace'])} · {len(s['windows'])} windows")
+            row.add_suffix(button("Restore", lambda n=name: (spawn("--scene-restore", n),
+                                                             self.toast(f"Restoring “{n}”"))))
+            for e in s["windows"]:
+                launch = "can relaunch" if e.get("cmd") else "can't relaunch"
+                row.add_row(Adw.ActionRow(title=esc(e["class"]),
+                                          subtitle=esc(f"{e['width']} × {e['height']} at {e['x']}, {e['y']}"
+                                                       f" on {e.get('monitor') or '?'} · {launch}")))
+            bind = self.shortcut_row("Shortcut to restore (optional)", s.get("bind", ""))
+            row.add_row(bind)
+
+            def save_bind(n=name, b=bind):
+                c = load_config()
+                c["scenes"][n]["bind"] = b.get_text().strip()
+                self.commit(c, "Saved shortcut", rebuild=("scenes",))
+
+            def resave(n=name):
+                actions.scene_save(n, load_config()["scenes"][n]["workspace"])
+                self.commit(load_config(), f"Updated “{n}”", rebuild=("scenes",))
+
+            def delete(n=name):
+                c = load_config()
+                c["scenes"].pop(n, None)
+                self.commit(c, f"Deleted “{n}”", rebuild=("scenes",))
+            row.add_row(button_row(button("Delete", delete, "destructive-action"),
+                                   button("Update from workspace", resave),
+                                   button("Save shortcut", save_bind, "suggested-action")))
+            g.add(row)
+        page.add(g)
+        return page
+
+    # ---- profiles page
+    def build_profiles(self):
+        page = Adw.PreferencesPage()
+        cfg = self.cfg
+        names = current_monitor_names()
+        g = Adw.PreferencesGroup(
+            title="Current setup",
+            description="A profile is a monitor setup. Rules can be limited to a profile, and the "
+                        "right profile switches on by itself when monitors are plugged in or removed.")
+        g.add(Adw.ActionRow(title="Connected monitors", subtitle=esc(", ".join(names) or "none")))
+        g.add(Adw.ActionRow(title="Active profile", subtitle=esc(active_profile(cfg) or "No matching profile")))
+        opts = [""] + sorted(cfg["profiles"])
+        mode = combo("Profile choice", ["Automatic"] + opts[1:],
+                     opts.index(cfg["profile_override"]) if cfg["profile_override"] in opts else 0)
+
+        def on_mode(*_):
+            c = load_config()
+            c["profile_override"] = opts[mode.get_selected()]
+            self.commit(c, "Profile updated", rebuild=("profiles",))
+        mode.connect("notify::selected", on_mode)
+        g.add(mode)
+        page.add(g)
+
+        g = Adw.PreferencesGroup(title="New profile")
+        name_row = entry("Profile name, for example Docked")
+
+        def create():
+            n = name_row.get_text().strip()
+            if not n:
+                return self.toast("Enter a profile name")
+            c = load_config()
+            c["profiles"][n] = {"monitors": names}
+            self.commit(c, f"Created “{n}” for {', '.join(names)}", rebuild=("profiles",))
+        g.add(name_row)
+        g.add(button_row(button("Create from current setup", create, "suggested-action")))
+        page.add(g)
+
+        g = Adw.PreferencesGroup(title="Profiles")
+        if not cfg["profiles"]:
+            g.add(Adw.ActionRow(title="No profiles yet"))
+        for n in sorted(cfg["profiles"]):
+            used = sum(1 for r in cfg["rules"] if r["profile"] == n)
+            row = Adw.ActionRow(title=esc(n), subtitle=esc(", ".join(cfg["profiles"][n].get("monitors", []))
+                                                           + f" · {used} rule{'s' if used != 1 else ''}"))
+
+            def delete(n=n):
+                c = load_config()
+                c["profiles"].pop(n, None)
+                for r in c["rules"]:
+                    if r["profile"] == n:
+                        r["profile"] = ""
+                if c["profile_override"] == n:
+                    c["profile_override"] = ""
+                self.commit(c, f"Deleted “{n}”. Its rules now apply to all setups.", rebuild=("profiles",))
+            row.add_suffix(button("", delete, "flat", "user-trash-symbolic", "Delete profile"))
+            g.add(row)
+        page.add(g)
+        return page
+
+    # ---- apps page
+    def build_apps(self):
+        page = Adw.PreferencesPage()
+        intro = Adw.PreferencesGroup(
+            description="One-click installs. Packages come from the official repos with pacman whenever "
+                        "they're there; the AUR is only used for packages the repos don't have.")
+        page.add(intro)
+        for a in APPS:
+            if not a.get("simple"):
+                page.add(self.app_group(a))
+        g = Adw.PreferencesGroup(title="More apps", description="Install only. Apps you already have, "
+                                 "from pacman, the AUR or Flatpak, are marked as installed. Tick several "
+                                 "to install them together with one password prompt.")
+        self.app_picks = {}
+        install_sel = button("Install selected", self.install_selected, "suggested-action")
+        install_sel.set_sensitive(False)
+        self.install_sel = install_sel
+        g.set_header_suffix(install_sel)
+        for a in APPS:
+            if a.get("simple"):
+                g.add(self.simple_app_row(a))
+        page.add(g)
+        return page
+
+    def _picks_changed(self, *_):
+        n = sum(1 for c in self.app_picks.values() if c.get_active())
+        self.install_sel.set_label(f"Install selected ({n})" if n else "Install selected")
+        self.install_sel.set_sensitive(n > 0)
+
+    def install_selected(self):
+        apps = [a for a in APPS if a["id"] in self.app_picks and self.app_picks[a["id"]].get_active()]
+        if not apps:
+            return
+        term = apps_job(apps, "install")
+        if not term:
+            return self.toast("No terminal found. Install kitty or foot.")
+        self._job = True
+        self.toast(f"Installing {len(apps)} app{'s' if len(apps) > 1 else ''} in {term}")
+
+    def simple_app_row(self, a):
+        st = app_status(a)
+        row = Adw.ActionRow(title=esc(a["name"]))
+        theme = Gtk.IconTheme.get_for_display(Gdk.Display.get_default())
+        icon = next((n for n in a.get("icons", []) if theme.has_icon(n)), "application-x-executable")
+        img = Gtk.Image.new_from_icon_name(icon)
+        img.set_pixel_size(32)
+        row.add_prefix(img)
+
+        def go(action):
+            term = app_job(a, action)
+            if not term:
+                return self.toast("No terminal found. Install kitty or foot.")
+            self._job = True
+            self.toast(f"{a['name']}: follow the steps in {term}")
+        if st:
+            how = {"pacman": f"package {st['name']} {st['version'] or ''}".strip(),
+                   "flatpak": f"Flatpak {st['name']}", "other": st["name"]}[st["via"]]
+            row.set_subtitle(esc(f"{a['summary']} · Installed ({how})"))
+            done = Gtk.Label(label="Installed", valign=Gtk.Align.CENTER)
+            done.add_css_class("dim-label")
+            row.add_suffix(done)
+            if st["via"] == "pacman":
+                row.add_suffix(button("", lambda: go("remove"), "flat", "user-trash-symbolic", "Remove"))
+        else:
+            where = "official repos" if app_source(a) == "repo" else "AUR"
+            row.set_subtitle(esc(f"{a['summary']} · {a['pkg']} from the {where}"))
+            pick = Gtk.CheckButton(valign=Gtk.Align.CENTER, tooltip_text="Add to Install selected")
+            pick.connect("toggled", self._picks_changed)
+            self.app_picks[a["id"]] = pick
+            row.add_prefix(pick)
+            row.set_activatable_widget(pick)
+            row.add_suffix(button("Install", lambda: go("install")))
+        return row
+
+    def app_group(self, a):
+        inst = app_installed(a)
+        g = Adw.PreferencesGroup(title=esc(a["name"]), description=esc(a["summary"]))
+        head = Adw.ActionRow(title=esc(a["pkg"]))
+        icon = Gtk.Image.new_from_icon_name(a.get("icon", "application-x-executable"))
+        icon.set_pixel_size(32)
+        head.add_prefix(icon)
+        src = app_source(a)
+        where = "official repos (pacman)" if src == "repo" else "AUR"
+        head.set_subtitle(f"Installed, version {esc(app_version(a) or '?')}" if inst
+                          else f"Not installed · will install from the {where}")
+        g.add(head)
+        prog = self.cfg["programs"].get(a["id"], {})
+        auto = None
+        if a.get("autostart"):
+            auto = switch(a.get("autostart_label", "Start with Hyprland"), prog.get("autostart", True))
+            g.add(auto)
+
+            def on_auto(*_):
+                c = load_config()
+                c["programs"].setdefault(a["id"], {})["autostart"] = auto.get_active()
+                self.commit(c, "Saved", rebuild=())
+            auto.connect("notify::active", on_auto)
+
+        def go(action):
+            term = app_job(a, action)
+            if not term:
+                return self.toast("No terminal found. Install kitty or foot.")
+            self._job = True
+            self.toast(f"{a['name']}: follow the steps in {term}")
+        if inst:
+            btns = [button("Remove", lambda: go("remove"), "destructive-action")]
+            if a.get("run"):
+                btns.append(button("Open", lambda: spawn_cmd(a["run"])))
+        else:
+            btns = [button("Install", lambda: go("install"), "suggested-action")]
+        g.add(button_row(*btns))
+        return g
+
+    # ---- themes page
+    def build_themes(self):
+        page = Adw.PreferencesPage()
+        for t in THEMES:
+            prev = t["dir"] / t["preview"]
+            if prev.exists():
+                pic = Gtk.Picture.new_for_filename(str(prev))
+                pic.set_content_fit(Gtk.ContentFit.COVER)
+                pic.set_size_request(-1, 200)
+                pic.set_overflow(Gtk.Overflow.HIDDEN)
+                pic.add_css_class("card")
+                pg = Adw.PreferencesGroup()
+                pg.add(pic)
+                page.add(pg)
+            page.add(self.theme_group(t))
+        g = Adw.PreferencesGroup(
+            title="Your settings stay on top",
+            description="Hyprsidius loads after the theme, so your borders, gaps, window rules, shortcuts "
+                        "and monitor settings override the theme's. Change borders on the Borders and gaps "
+                        "page at any time, or turn Manage borders and gaps off to go back to the theme's.")
+        page.add(g)
+        return page
+
+    def theme_group(self, t):
+        inst = theme_installed(t)
+        g = Adw.PreferencesGroup(title=esc(t["name"]), description=esc(t["summary"]))
+        g.add(Adw.ActionRow(title="Status", subtitle="Installed" if inst else "Not installed"))
+        pkgs = switch("Install and update its packages", True,
+                      "Noctalia, Kvantum, kitty, fonts, Luciole and the cursor theme")
+        login = switch("Theme the login screen", True)
+        apps = switch("Offer to remove unused apps", False, "Asks first, in the install window")
+        keep = switch("When removing, keep kitty, GTK and Noctalia files", False)
+        for r in (pkgs, login, apps):
+            g.add(r)
+        if inst:
+            g.add(keep)
+
+        def go(action, opts=()):
+            term = theme_job(t, action, opts)
+            if not term:
+                return self.toast("No terminal found. Install kitty or foot.")
+            self._job = True
+            self.toast(f"{t['name']}: follow the steps in {term}")
+
+        def install():
+            opts = []
+            if not pkgs.get_active():
+                opts.append("--no-pkgs")
+            if not login.get_active():
+                opts.append("--no-login")
+            if not apps.get_active():
+                opts.append("--keep-apps")
+            go("install", opts)
+        btns = [button("Reinstall" if inst else "Install", install, "suggested-action")]
+        if inst:
+            btns.insert(0, button("Update for my monitors", lambda: go("config"),
+                                  tooltip="Re-detect monitors and workspaces"))
+            btns.insert(0, button("Remove", lambda: go("uninstall", ["--keep-theme"] if keep.get_active() else []),
+                                  "destructive-action"))
+        g.add(button_row(*btns))
+        return g
+
+    # ---- appearance page
+    def build_appearance(self):
+        page = Adw.PreferencesPage()
+        a = self.cfg["appearance"]
+        theme = installed_theme()
+        if theme and not a["enabled"]:
+            a = {**a, **theme["border"]}  # start from the theme's look
+        g = Adw.PreferencesGroup(
+            title="Borders and gaps",
+            description=(f"{theme['name']} is installed. Turn this on to use your own borders instead of the "
+                         "theme's; turn it off to go back to the theme's. " if theme else "")
+            + "Applies on Save and overrides the same settings in your Hyprland config.")
+        en = switch("Manage borders and gaps", a["enabled"])
+        size = spin("Border size", a["border_size"], 0, 20, 1)
+        c1 = color_row("Active border colour", a["active"][0])
+        grad = switch("Gradient", a["gradient"], "Blend into a second colour")
+        c2 = color_row("Second colour", a["active"][1] if len(a["active"]) > 1 else a["active"][0])
+        angle = spin("Gradient angle", a["angle"], 0, 360, 15, subtitle="Degrees")
+        inactive = color_row("Inactive border colour", a["inactive"])
+        rounding = spin("Corner rounding", a["rounding"], 0, 40, 1)
+        gin = spin("Gaps between windows", a["gaps_in"], 0, 60, 1)
+        gout = spin("Gaps at screen edges", a["gaps_out"], 0, 100, 1)
+        rows = (size, c1, grad, c2, angle, inactive, rounding, gin, gout)
+        g.add(en)
+        for r in rows:
+            g.add(r)
+            en.bind_property("active", r, "sensitive", GObject.BindingFlags.SYNC_CREATE)
+        grad.connect("notify::active", lambda *_: (c2.set_sensitive(en.get_active() and grad.get_active()),
+                                                  angle.set_sensitive(en.get_active() and grad.get_active())))
+
+        def save():
+            cfg = load_config()
+            cfg["appearance"] = {"enabled": en.get_active(), "border_size": int(size.get_value()),
+                                 "active": [c1.get_value(), c2.get_value()], "gradient": grad.get_active(),
+                                 "angle": int(angle.get_value()), "inactive": inactive.get_value(),
+                                 "rounding": int(rounding.get_value()), "gaps_in": int(gin.get_value()),
+                                 "gaps_out": int(gout.get_value())}
+            self.commit(cfg, "Borders and gaps applied", rebuild=())
+        g.set_header_suffix(button("Save", save, "suggested-action"))
+        page.add(g)
+        return page
+
+    # ---- monitors page
+    def build_monitors(self):
+        page = Adw.PreferencesPage()
+        self.mon_editors = []
+        mons = hypr_json("monitors all")
+        if not mons:
+            g = Adw.PreferencesGroup()
+            g.add(Adw.ActionRow(title="No monitors found"))
+            page.add(g)
+            return page
+        top = Adw.PreferencesGroup(
+            description="Applies on Save. If a screen goes blank, wait 15 seconds and the old "
+                        "settings come back by themselves.")
+        top.set_header_suffix(button("Save", self.save_monitors, "suggested-action"))
+        page.add(top)
+        self.mon_refs = {}
+        groups = [self.monitor_group(m) for m in mons]
+        page.add(self.layout_group(mons))
+        page.add(self.workspace_group([m["name"] for m in mons if not m.get("disabled")]))
+        for g in groups:
+            page.add(g)
+        return page
+
+    def _mon_size(self, name):
+        ref = self.mon_refs[name]
+        mk = ref["mode_keys"][ref["mode"].get_selected()]
+        res = re.match(r"(\d+)x(\d+)", mk)
+        w, h = (int(res[1]), int(res[2])) if res else ref["cur"]
+        if ref["rot"].get_selected() % 2:
+            w, h = h, w
+        sc = ref["scale"].get_value() or 1
+        return w / sc, h / sc
+
+    def _mon_pos(self, name):
+        ref = self.mon_refs[name]
+        res = re.match(r"\s*(-?\d+)\s*x\s*(-?\d+)", ref["position"].get_text())
+        return (int(res[1]), int(res[2])) if res else ref["cur_pos"]
+
+    def layout_group(self, mons):
+        from layout import LayoutCanvas, Mon
+        active = [m for m in mons if not m.get("disabled")]
+        names = [m["name"] for m in active]
+        g = Adw.PreferencesGroup(
+            title="Layout",
+            description="Drag the screens into place. They snap edge to edge, so the cursor can move "
+                        "between them. The primary monitor gets the cursor at login, workspace 1 and "
+                        "the primary role for games and X11 apps.")
+        cms = []
+        for m in active:
+            w, h = self._mon_size(m["name"])
+            x, y = self._mon_pos(m["name"])
+            cms.append(Mon(m["name"], x, y, w, h, f"{int(w)} × {int(h)}"))
+        prim = self.cfg.get("primary_monitor") or ""
+        if prim not in names:
+            prim = min(active, key=lambda m: (m.get("x", 0), m.get("y", 0)))["name"] if active else ""
+        warn = Adw.ActionRow(title="Gap between screens")
+        warn.add_prefix(Gtk.Image.new_from_icon_name("dialog-warning-symbolic"))
+
+        def changed():
+            for cm in cms:
+                ref = self.mon_refs[cm.name]
+                ref["position"].set_text(f"{int(cm.x)}x{int(cm.y)}")
+                ref["managed"].set_active(True)
+            gaps = canvas.gaps()
+            warn.set_visible(bool(gaps))
+            warn.set_subtitle(esc(", ".join(gaps) + " doesn't touch another screen, so the cursor "
+                                  "can't reach it. Drag it next to one."))
+
+        canvas = LayoutCanvas(cms, prim, changed)
+        frame = Gtk.Frame(child=canvas, margin_bottom=12)
+        frame.add_css_class("view")
+        g.add(frame)
+
+        def resized(*_):
+            for cm in cms:
+                cm.w, cm.h = self._mon_size(cm.name)
+                cm.label = f"{int(cm.w)} × {int(cm.h)}"
+            canvas.queue_draw()
+        for n in names:
+            ref = self.mon_refs[n]
+            ref["mode"].connect("notify::selected", resized)
+            ref["rot"].connect("notify::selected", resized)
+            ref["scale"].connect("notify::value", resized)
+
+        prim_row = combo("Primary monitor", names or ["none"], names.index(prim) if prim in names else 0)
+
+        def on_prim(*_):
+            canvas.primary = names[prim_row.get_selected()] if names else ""
+            canvas.queue_draw()
+        prim_row.connect("notify::selected", on_prim)
+        ws1 = switch("Workspace 1 opens on the primary monitor", self.cfg.get("primary_ws1", True))
+        align = combo("Line up along", ["Top edges", "Centres", "Bottom edges"])
+        g.add(prim_row)
+        g.add(ws1)
+        g.add(align)
+        g.add(warn)
+        g.add(button_row(
+            button("Swap order", canvas.swap, tooltip="Reverse the left-to-right order"),
+            button("Line up left to right", lambda: canvas.line_up(["top", "center", "bottom"][align.get_selected()]))))
+        warn.set_visible(False)
+        gaps = canvas.gaps()
+        if gaps:
+            changed()
+        self.layout_values = lambda: {"primary_monitor": canvas.primary, "primary_ws1": ws1.get_active(),
+                                       **(self.ws_values() if getattr(self, "ws_values", None) else {})}
+        self.current_primary = lambda: canvas.primary
+        return g
+
+    def workspace_group(self, names):
+        from core import DEFAULT_WORKSPACES, noirglass_workspaces, ws_sort_key
+        w = self.cfg["workspaces"]
+        g = Adw.PreferencesGroup(
+            title="Workspaces",
+            description="Choose which monitor each workspace lives on. This overrides the theme, and "
+                        "existing workspaces move over as soon as you save.")
+        managed = switch("Manage workspace placement", w["managed"])
+        g.add(managed)
+        all_ws = sorted(set(DEFAULT_WORKSPACES) | set(w["map"]), key=ws_sort_key)
+        rows = {}
+        prim = self.current_primary() if getattr(self, "current_primary", None) else (names[0] if names else "")
+        start = w["map"] if w["map"] else noirglass_workspaces(prim, names)
+        for ws in all_ws:
+            cur = start.get(ws, prim)
+            r = combo("Workspace " + ("“gaming”" if ws == "gaming" else ws), names or ["none"],
+                      names.index(cur) if cur in names else 0)
+            managed.bind_property("active", r, "sensitive", GObject.BindingFlags.SYNC_CREATE)
+            rows[ws] = r
+            g.add(r)
+
+        def noir():
+            lay = noirglass_workspaces(self.current_primary(), names)
+            for ws, r in rows.items():
+                if ws in lay and lay[ws] in names:
+                    r.set_selected(names.index(lay[ws]))
+            managed.set_active(True)
+            self.toast("Primary gets 1 and gaming, the other monitor gets 2 to 5. Press Save to apply.")
+        b = button("Noir Glass layout", noir, tooltip="1 and gaming on the primary monitor, 2 to 5 on the other")
+        g.add(button_row(b))
+        self.ws_values = lambda: {"workspaces": {"managed": managed.get_active(),
+                                                 "map": {ws: names[r.get_selected()] for ws, r in rows.items()}
+                                                 if names else {}}}
+        return g
+
+    def monitor_group(self, m):
+        name = m["name"]
+        saved = self.cfg["monitors"].get(name)
+        cur_mode = f"{m.get('width')}x{m.get('height')}@{float(m.get('refreshRate', 60)):.2f}"
+        modes = [x.removesuffix("Hz") for x in m.get("availableModes", [])]
+        if cur_mode not in modes:
+            modes.insert(0, cur_mode)
+        if saved and saved["managed"]:
+            s = saved
+        else:
+            s = {"managed": False, "disabled": bool(m.get("disabled")), "mode": cur_mode,
+                 "full_range": False, "refresh": 60, "position": f"{m.get('x', 0)}x{m.get('y', 0)}",
+                 "scale": m.get("scale", 1), "transform": m.get("transform", 0),
+                 "vrr": 1 if m.get("vrr") else 0, "bitdepth": 8}
+        mode_keys = [k for k, _ in MODE_SPECIAL] + modes
+        mode_labels = [l for _, l in MODE_SPECIAL] + modes
+        desc = " ".join(x for x in (m.get("make"), m.get("model")) if x) or m.get("description", "")
+        g = Adw.PreferencesGroup(title=esc(name), description=esc(desc))
+        managed = switch("Manage this monitor", s["managed"],
+                         "Off: your Hyprland config decides. On: these settings override it.")
+        enabled = switch("Enabled", not s["disabled"])
+        mode = combo("Resolution and refresh rate", mode_labels,
+                     mode_keys.index(s["mode"]) if s["mode"] in mode_keys else 0)
+        is_dell = "SE2416H" in (m.get("model", "") + m.get("description", ""))
+        fix = switch("Full-range colour fix", s["full_range"],
+                     ("Recommended for this monitor. " if is_dell and name.startswith("HDMI") else "")
+                     + "Uses a reduced-blanking timing so the GPU sends full-range colour. "
+                       "Fixes washed-out blacks and greys over HDMI.")
+        refresh = spin("Refresh rate for the colour fix", s["refresh"], 24, 240, 1, subtitle="Hz")
+        position = entry("Position (auto, auto-right, or like 1920x0)", s["position"])
+        scale = spin("Scale", s["scale"], 0.5, 4, 0.05, 2)
+        rot = combo("Rotation", ROTATIONS, int(s["transform"]))
+        vrr = combo("Adaptive sync", VRR, int(s["vrr"]))
+        ten = switch("10-bit colour", int(s["bitdepth"]) == 10)
+        rows = (enabled, mode, fix, refresh, position, scale, rot, vrr, ten)
+        g.add(managed)
+        for r in rows:
+            g.add(r)
+            managed.bind_property("active", r, "sensitive", GObject.BindingFlags.SYNC_CREATE)
+        fix.connect("notify::active", lambda *_: refresh.set_sensitive(managed.get_active() and fix.get_active()))
+        refresh.set_sensitive(managed.get_active() and fix.get_active())
+
+        def values():
+            mk = mode_keys[mode.get_selected()]
+            if fix.get_active() and not re.match(r"\d+x\d+", mk):
+                mk = cur_mode  # the fix needs an exact resolution
+            return {"managed": managed.get_active(), "disabled": not enabled.get_active(), "mode": mk,
+                    "full_range": fix.get_active(), "refresh": int(refresh.get_value()),
+                    "position": position.get_text().strip() or "auto", "scale": round(scale.get_value(), 2),
+                    "transform": rot.get_selected(), "vrr": vrr.get_selected(),
+                    "bitdepth": 10 if ten.get_active() else 8}
+        self.mon_editors.append((name, values))
+        self.mon_refs[name] = {"managed": managed, "mode": mode, "mode_keys": mode_keys, "rot": rot,
+                               "scale": scale, "position": position,
+                               "cur": (m.get("width", 1920), m.get("height", 1080)),
+                               "cur_pos": (m.get("x", 0), m.get("y", 0))}
+        return g
+
+    def save_monitors(self):
+        cfg = load_config()
+        old = copy.deepcopy(cfg["monitors"])
+        old_prim = (cfg.get("primary_monitor", ""), cfg.get("primary_ws1", True))
+        old_ws = copy.deepcopy(cfg["workspaces"])
+        if getattr(self, "layout_values", None):
+            cfg.update(self.layout_values())
+        for name, values in self.mon_editors:
+            v = values()
+            if v["managed"] or name in cfg["monitors"]:
+                cfg["monitors"][name] = v
+        if not LUA_CONF.exists():
+            return self.toast("Monitor settings need a Lua Hyprland config")
+        self.commit(cfg, "Display settings applied", rebuild=())
+        set_x11_primary(cfg.get("primary_monitor"))
+        place_workspaces(load_config())
+        if old == cfg["monitors"]:
+            return
+        dlg = Adw.AlertDialog(heading="Keep these display settings?",
+                              body="Reverting in 15 seconds.")
+        dlg.add_response("revert", "Revert")
+        dlg.add_response("keep", "Keep")
+        dlg.set_response_appearance("keep", Adw.ResponseAppearance.SUGGESTED)
+        dlg.set_default_response("keep")
+        dlg.set_close_response("revert")
+        left = {"n": 15, "done": False}
+
+        def revert():
+            c = load_config()
+            c["monitors"] = old
+            c["primary_monitor"], c["primary_ws1"] = old_prim
+            c["workspaces"] = old_ws
+            self.commit(c, "Display settings reverted", rebuild=("monitors",))
+            set_x11_primary(old_prim[0])
+
+        def tick():
+            if left["done"]:
+                return False
+            left["n"] -= 1
+            if left["n"] <= 0:
+                left["done"] = True
+                dlg.close()
+                revert()
+                return False
+            dlg.set_body(f"Reverting in {left['n']} seconds.")
+            return True
+
+        def on_resp(_d, resp):
+            if left["done"]:
+                return
+            left["done"] = True
+            if resp == "keep":
+                self.rebuild("monitors")
+            else:
+                revert()
+        dlg.connect("response", on_resp)
+        GLib.timeout_add_seconds(1, tick)
+        dlg.present(self)
+
+    # ---- settings page
+    def build_settings(self):
+        page = Adw.PreferencesPage()
+        g = Adw.PreferencesGroup(title="Service")
+        self.svc_row = switch("Background service", False,
+                              "Applies layouts when apps float, move workspace or open")
+        self.svc_row.connect("notify::active", self.on_service)
+        path = str(conf_file()).replace(str(Path.home()), "~")
+        self.auto_row = switch("Start with Hyprland", has_autostart(), esc(f"Adds a startup line to {path}"))
+        self.auto_row.connect("notify::active", self.on_autostart)
+        self.native_row = switch("Hyprland integration", has_rules_include())
+        if LUA_CONF.exists():
+            self.native_row.set_subtitle("Needed for instant placement, shortcuts, borders and monitor "
+                                         "settings. Adds one line to ~/.config/hypr/hyprland.lua")
+        else:
+            self.native_row.set_subtitle("Needs a Lua config (Hyprland 0.55+)")
+            self.native_row.set_sensitive(False)
+        self.native_row.connect("notify::active", self.on_native)
+        self.tray_row = switch("Tray icon", bool(self.cfg["tray"]))
+        self.tray_ok = None
+        self.tray_row.connect("notify::active", self.on_tray)
+        styles = ["light", "dark", "colour"]
+        self.tray_style = combo("Tray icon style", ["Light, for dark bars", "Dark, for light bars", "Full colour"],
+                                styles.index(self.cfg.get("tray_style", "light"))
+                                if self.cfg.get("tray_style", "light") in styles else 0)
+
+        def on_style(*_):
+            c = load_config()
+            c["tray_style"] = styles[self.tray_style.get_selected()]
+            save_config(c)  # the tray picks this up within a couple of seconds
+        self.tray_style.connect("notify::selected", on_style)
+        self.tray_row.bind_property("active", self.tray_style, "sensitive", GObject.BindingFlags.SYNC_CREATE)
+        gmodes = ["theme", "on", "off"]
+        gcur = self.cfg.get("glass", "theme")
+        self.glass_row = combo("Glass background",
+                               ["Follow the theme", "On", "Off"], gmodes.index(gcur) if gcur in gmodes else 0,
+                               "See-through window so Hyprland's blur shows behind it. "
+                               "Follow the theme turns it on when Noir Glass is installed.")
+
+        def on_glass(*_):
+            c = load_config()
+            c["glass"] = gmodes[self.glass_row.get_selected()]
+            save_config(c)
+            apply_glass()
+        self.glass_row.connect("notify::selected", on_glass)
+        for r in (self.svc_row, self.auto_row, self.native_row, self.tray_row, self.tray_style, self.glass_row):
+            g.add(r)
+        page.add(g)
+
+        b = self.cfg["binds"]
+        g = Adw.PreferencesGroup(
+            title="Shortcuts",
+            description="Click the keyboard button and press a combination, or type one like "
+                        "SUPER + ALT + S. Leave a field empty to turn that shortcut off.")
+        s1 = self.shortcut_row("Save focused window layout", b["save_active"])
+        s2 = self.shortcut_row("Restore focused window layout", b["apply_active"])
+        s3 = self.shortcut_row("Save current workspace as a scene", b["scene_save"])
+        for r in (s1, s2, s3):
+            g.add(r)
+
+        def save():
+            cfg = load_config()
+            cfg["binds"] = {"save_active": s1.get_text().strip(), "apply_active": s2.get_text().strip(),
+                            "scene_save": s3.get_text().strip()}
+            self.commit(cfg, "Shortcuts saved", rebuild=())
+        g.set_header_suffix(button("Save", save, "suggested-action"))
+        page.add(g)
+
+        g = Adw.PreferencesGroup(title="About")
+        about = Adw.ActionRow(title="Hyprsidius", subtitle=f"Version {VERSION} · github.com/asidius/hyprsidius")
+        about.add_suffix(button("Check for updates", lambda: self.check_updates()))
+        g.add(about)
+        g.add(Adw.ActionRow(title="Settings file",
+                            subtitle=esc(str(CONFIG_FILE).replace(str(Path.home()), "~"))))
+        n = len(list(BACKUP_DIR.glob("sizes-*.json"))) if BACKUP_DIR.exists() else 0
+        g.add(Adw.ActionRow(title="Settings backups",
+                            subtitle=esc(f"{n} kept in {str(BACKUP_DIR).replace(str(Path.home()), '~')}, "
+                                         "made before every upgrade")))
+        page.add(g)
+        self.sync_switches()
+        return page
+
+    def sync_switches(self):
+        if not hasattr(self, "svc_row"):
+            return
+        self._sync = True
+        running = bool(pid_alive())
+        self.svc_row.set_active(running)
+        self.svc_row.set_subtitle("Running" if running else "Stopped")
+        self.tray_row.set_active(bool(tray_alive()) or bool(load_config()["tray"]))
+        self._sync = False
+
+    def _revert(self, row):
+        self._sync = True
+        row.set_active(not row.get_active())
+        self._sync = False
+
+    def on_service(self, row, _):
+        if self._sync:
+            return
+        start_daemon() if row.get_active() else stop_daemon()
+        GLib.timeout_add(700, lambda: self.sync_switches() or False)
+
+    def on_autostart(self, row, _):
+        if self._sync:
+            return
+        try:
+            set_autostart(row.get_active())
+            self.toast("Starts with Hyprland" if row.get_active() else "Won't start with Hyprland")
+        except OSError as e:
+            self.toast(f"Could not edit {conf_file().name}: {e.strerror}")
+            self._revert(row)
+
+    def on_native(self, row, _):
+        if self._sync:
+            return
+        try:
+            set_rules_include(row.get_active())
+            c = load_config()
+            c["integration_off"] = not row.get_active()
+            save_config(c)
+            self.toast("Hyprland integration on" if row.get_active() else "Hyprland integration off")
+        except OSError as e:
+            self.toast(f"Could not edit hyprland.lua: {e.strerror}")
+            self._revert(row)
+
+    def on_tray(self, row, _):
+        if self._sync:
+            return
+        on = row.get_active()
+        if on:
+            if self.tray_ok is None:
+                self.tray_ok = tray_available()
+            if not self.tray_ok:
+                self.toast("Tray needs libayatana-appindicator: sudo pacman -S libayatana-appindicator")
+                return self._revert(row)
+        c = load_config()
+        c["tray"] = on
+        save_config(c)
+        start_tray() if on else stop_tray()
+
+
+_GLASS = {"provider": None}
+
+
+def glass_wanted(cfg=None):
+    mode = (cfg or load_config()).get("glass", "theme")
+    if mode == "on":
+        return True
+    if mode == "off":
+        return False
+    return installed_theme() is not None  # follow the theme: glass when Noir Glass is installed
+
+
+def apply_glass():
+    """Turn the see-through (blurred by Hyprland) look on or off, live."""
+    disp = Gdk.Display.get_default()
+    if _GLASS["provider"]:
+        Gtk.StyleContext.remove_provider_for_display(disp, _GLASS["provider"])
+        _GLASS["provider"] = None
+    if glass_wanted():
+        Adw.StyleManager.get_default().set_color_scheme(Adw.ColorScheme.FORCE_DARK)
+        prov = Gtk.CssProvider()
+        prov.load_from_path(str(Path(__file__).resolve().parent / "glass.css"))
+        Gtk.StyleContext.add_provider_for_display(disp, prov, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+        _GLASS["provider"] = prov
+    else:
+        Adw.StyleManager.get_default().set_color_scheme(Adw.ColorScheme.DEFAULT)
+
+
+def spawn_cmd(cmd):
+    import subprocess
+    subprocess.Popen(["bash", "-c", cmd], start_new_session=True, stdin=subprocess.DEVNULL,
+                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+def run_gui():
+    app = Adw.Application(application_id=APP_ID)
+
+    def setup(_a):
+        icons = Path(__file__).resolve().parent / "icons"
+        Gtk.IconTheme.get_for_display(Gdk.Display.get_default()).add_search_path(str(icons))
+        Gtk.Window.set_default_icon_name("hyprsidius")
+        apply_glass()
+    app.connect("startup", setup)
+    app.connect("activate", lambda a: (a.props.active_window or Window(a)).present())
+    return app.run(None)

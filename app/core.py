@@ -1,0 +1,1079 @@
+"""hyprsidius core: config, Hyprland IPC, rule matching, placement, Lua generation."""
+
+import json
+import os
+import re
+import shlex
+import shutil
+import signal
+import socket
+import subprocess
+import sys
+import time
+import uuid
+from pathlib import Path
+
+APP_ID = "dev.ptdev.Hyprsidius"
+VERSION = "5.0.0"
+CONFIG_VERSION = 3  # bump with a migration in _migrate() whenever the settings format changes
+XDG_CONFIG = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
+RUNTIME = Path(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}")
+CONFIG_DIR = XDG_CONFIG / "hyprsidius"
+CONFIG_FILE = CONFIG_DIR / "sizes.json"
+STATE_FILE = CONFIG_DIR / "state.json"
+HYPR_DIR = XDG_CONFIG / "hypr"
+HYPR_CONF = HYPR_DIR / "hyprland.conf"
+LUA_CONF = HYPR_DIR / "hyprland.lua"
+RULES_FILE = HYPR_DIR / "hyprsidius-rules.lua"
+REQUIRE_LINE = 'require("hyprsidius-rules")'
+PID_FILE = RUNTIME / "hyprsidius.pid"
+TRAY_PID_FILE = RUNTIME / "hyprsidius-tray.pid"
+APP_DIR = Path(__file__).resolve().parent
+MAIN = APP_DIR / "main.py"
+BIN = Path.home() / ".local" / "bin" / "hyprsidius"
+AUTOSTART_RE = re.compile(r"(hyprsidius|hypr-floatsize)\S*\s+--daemon")
+MARKERS = {"# hyprsidius", "-- hyprsidius", "# hypr-floatsize", "-- hypr-floatsize"}
+INCLUDE_LINES = {REQUIRE_LINE, 'require("hypr-floatsize-rules")', "-- hyprsidius rules",
+                 "-- hypr-floatsize rules"}
+
+# Older name (Float Sizes / hypr-floatsize)
+OLD_CONFIG_DIR = XDG_CONFIG / "hypr-floatsize"
+OLD_RULES_FILE = HYPR_DIR / "hypr-floatsize-rules.lua"
+OLD_PID_FILE = RUNTIME / "hypr-floatsize.pid"
+OLD_TRAY_PID_FILE = RUNTIME / "hypr-floatsize-tray.pid"
+
+POSITIONS = ["center", "saved", "none"]
+POSITION_LABELS = ["Center on screen", "Saved position", "Don't move"]
+ANCHORS = ["top-left", "top-right", "bottom-left", "bottom-right"]
+ANCHOR_LABELS = ["Top left", "Top right", "Bottom left", "Bottom right"]
+UNITS = ["px", "%"]
+UNIT_LABELS = ["Pixels", "% of screen"]
+
+
+def command(*args):
+    """Command line that runs this app (used for autostart, binds and tray)."""
+    base = [str(BIN)] if BIN.exists() else [sys.executable, str(MAIN)]
+    return " ".join(shlex.quote(a) for a in [*base, *args])
+
+
+# ---------------------------------------------------------------- config
+RULE_DEFAULTS = {
+    "enabled": True, "class": "", "profile": "", "title": "", "workspace": "",
+    "on_open": False, "size": True, "size_unit": "px", "width": 1200, "height": 800,
+    "position": "center", "anchor": "top-left", "pos_unit": "px", "x": 0, "y": 0,
+    "monitor": None, "pin": False, "opacity": 1.0, "no_anim": False,
+    "border": False, "border_size": 2, "border_color": "rgba(33ccffee)",
+}
+
+
+def normalize(r, cls=None):
+    r = dict(r or {})
+    if r.get("position") not in POSITIONS:
+        r["position"] = "center" if r.get("center", True) else "none"
+    r.pop("center", None)
+    for k, v in RULE_DEFAULTS.items():
+        r.setdefault(k, v)
+    if cls is not None:
+        r["class"] = cls
+    if r["anchor"] not in ANCHORS:
+        r["anchor"] = "top-left"
+    for k in ("size_unit", "pos_unit"):
+        if r[k] not in UNITS:
+            r[k] = "px"
+    r.setdefault("id", uuid.uuid4().hex[:8])
+    return r
+
+
+APPEARANCE_DEFAULTS = {
+    "enabled": False, "border_size": 2, "active": ["rgba(33ccffee)", "rgba(00ff99ee)"],
+    "gradient": True, "angle": 45, "inactive": "rgba(595959aa)", "rounding": 10,
+    "gaps_in": 5, "gaps_out": 20,
+}
+MONITOR_DEFAULTS = {
+    "managed": False, "disabled": False, "mode": "preferred", "full_range": False,
+    "refresh": 60, "position": "auto", "scale": 1.0, "transform": 0, "vrr": 0, "bitdepth": 8,
+}
+BIND_DEFAULTS = {"save_active": "SUPER + ALT + S", "apply_active": "SUPER + ALT + R",
+                 "scene_save": ""}
+
+
+def _migrate_old_name():
+    if not CONFIG_DIR.exists() and OLD_CONFIG_DIR.exists():
+        CONFIG_DIR.mkdir(parents=True, exist_ok=True)
+        for f in ("sizes.json", "state.json"):
+            if (OLD_CONFIG_DIR / f).exists():
+                shutil.copy2(OLD_CONFIG_DIR / f, CONFIG_DIR / f)
+
+
+BACKUP_DIR = CONFIG_DIR / "backups"
+KEEP_BACKUPS = 20
+
+
+def backup_config(tag, once=False):
+    """Copy the settings file into backups/. Never fails the caller."""
+    try:
+        if not CONFIG_FILE.exists():
+            return None
+        BACKUP_DIR.mkdir(parents=True, exist_ok=True)
+        if once and any(BACKUP_DIR.glob(f"sizes-{tag}-*.json")):
+            return None
+        dst = BACKUP_DIR / f"sizes-{tag}-{time.strftime('%Y%m%d-%H%M%S')}.json"
+        shutil.copy2(CONFIG_FILE, dst)
+        old = sorted(BACKUP_DIR.glob("sizes-*.json"), key=lambda p: p.stat().st_mtime)
+        for p in old[:-KEEP_BACKUPS]:
+            p.unlink(missing_ok=True)
+        return dst
+    except OSError:
+        return None
+
+
+def _disk_version(raw):
+    if "version" in raw:
+        return int(raw["version"])
+    return 1 if raw else CONFIG_VERSION
+
+
+def _migrate(cfg, ver):
+    """Upgrade settings step by step. Each step only adds or converts; nothing the user set is dropped,
+    and keys this version doesn't know are kept as they are."""
+    if ver < 2:  # v1: {"apps": {class: rule}} -> v2: {"rules": [rule, ...]}
+        rules = list(cfg.get("rules", []))
+        for cls, r in (cfg.get("apps") or {}).items():
+            if isinstance(r, dict):
+                rules.append(normalize(r, cls))
+        cfg["rules"] = rules
+        cfg.pop("apps", None)
+    if ver < 3:  # v3: Apps page
+        cfg.setdefault("programs", {})
+    return cfg
+
+
+def load_config():
+    _migrate_old_name()
+    try:
+        cfg = json.loads(CONFIG_FILE.read_text())
+        if not isinstance(cfg, dict):
+            raise ValueError
+    except FileNotFoundError:
+        cfg = {}
+    except (OSError, ValueError):
+        backup_config("unreadable", once=True)  # keep a damaged file instead of losing it on next save
+        cfg = {}
+    ver = _disk_version(cfg)
+    if ver < CONFIG_VERSION:
+        backup_config(f"v{ver}", once=True)
+        cfg = _migrate(cfg, ver)
+    cfg["rules"] = [r for r in (normalize(r) for r in cfg.get("rules", [])) if r["class"]]
+    cfg["default"] = normalize(cfg.get("default", {"enabled": False}))
+    cfg["appearance"] = {**APPEARANCE_DEFAULTS, **cfg.get("appearance", {})}
+    cfg["monitors"] = {k: {**MONITOR_DEFAULTS, **v} for k, v in cfg.get("monitors", {}).items()}
+    cfg.setdefault("profiles", {})
+    cfg.setdefault("profile_override", "")
+    cfg.setdefault("scenes", {})
+    cfg["binds"] = {**BIND_DEFAULTS, **cfg.get("binds", {})}
+    cfg.setdefault("tray", False)
+    cfg.setdefault("programs", {})
+    cfg["workspaces"] = {"managed": False, "map": {}, **cfg.get("workspaces", {})}
+    cfg["version"] = max(ver, CONFIG_VERSION)  # never mark settings as older than they are
+    return cfg
+
+
+def _write_json(path, data):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(data, indent=2))
+    tmp.replace(path)
+
+
+def save_config(cfg):
+    try:
+        disk = json.loads(CONFIG_FILE.read_text())
+        if int(disk.get("version", 0)) > CONFIG_VERSION:
+            backup_config(f"newer-v{disk['version']}", once=True)  # written by a newer Hyprsidius
+    except (OSError, ValueError, AttributeError):
+        pass
+    _write_json(CONFIG_FILE, cfg)
+
+
+def load_state():
+    try:
+        return json.loads(STATE_FILE.read_text())
+    except (OSError, ValueError):
+        return {}
+
+
+def set_state(**kw):
+    st = load_state()
+    st.update(kw)
+    _write_json(STATE_FILE, st)
+
+
+# ---------------------------------------------------------------- Hyprland IPC
+def _ipc(cmd):
+    """Talk to Hyprland's control socket directly (no hyprctl process spawn)."""
+    sig = os.environ.get("HYPRLAND_INSTANCE_SIGNATURE")
+    if sig:
+        try:
+            with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
+                s.settimeout(3)
+                s.connect(str(RUNTIME / "hypr" / sig / ".socket.sock"))
+                s.sendall(cmd.encode())
+                chunks = []
+                while True:
+                    d = s.recv(65536)
+                    if not d:
+                        break
+                    chunks.append(d)
+            return b"".join(chunks).decode(errors="replace")
+        except OSError:
+            pass
+    try:
+        if cmd.startswith("[[BATCH]]"):
+            args = ["hyprctl", "--batch", cmd[9:]]
+        elif cmd.startswith("j/"):
+            args = ["hyprctl", "-j", *cmd[2:].split(" ")]
+        else:
+            args = ["hyprctl", *cmd.split(" ", 1)]
+        return subprocess.run(args, capture_output=True, text=True, timeout=3).stdout
+    except Exception:
+        return ""
+
+
+def hypr_json(what):
+    try:
+        return json.loads(_ipc(f"j/{what}"))
+    except ValueError:
+        return []
+
+
+def reload_hyprland():
+    _ipc("reload")
+
+
+_MODE = {"lua": None}
+
+
+def lua_mode():
+    if _MODE["lua"] is None:
+        _MODE["lua"] = LUA_CONF.exists()
+    return _MODE["lua"]
+
+
+def _send(cmds):
+    arg = ("[[BATCH]]" + ";".join(f"dispatch {c}" for c in cmds)) if len(cmds) > 1 else f"dispatch {cmds[0]}"
+    return _ipc(arg).lower()
+
+
+def dispatch_many(pairs):
+    """pairs: [(classic, lua), ...] sent as one batch so changes land in the same frame."""
+    if not pairs:
+        return
+    out = _send([p[1] if lua_mode() else p[0] for p in pairs])
+    if "invalid dispatcher" in out or "hl.dispatch" in out or "expected a dispatcher" in out:
+        _MODE["lua"] = not _MODE["lua"]
+        _send([p[1] if lua_mode() else p[0] for p in pairs])
+
+
+def lua_q(v):
+    return '"' + str(v).replace("\\", "\\\\").replace('"', '\\"').replace("\n", " ") + '"'
+
+
+def notify(title, body=""):
+    if shutil.which("notify-send"):
+        subprocess.Popen(["notify-send", "-a", "Hyprsidius", "-i", "hyprsidius", "-t", "2500", title, body],
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+# ---------------------------------------------------------------- clients and monitors
+def get_clients():
+    return [c for c in hypr_json("clients")
+            if c.get("mapped", True) and c.get("class") and not c.get("hidden")]
+
+
+def find_client(addr):
+    return next((c for c in hypr_json("clients") if c.get("address") == addr), None)
+
+
+def mon_geom(m):
+    """Logical x, y, width, height of a monitor."""
+    w, h = m.get("width", 1920), m.get("height", 1080)
+    if m.get("transform", 0) % 2:
+        w, h = h, w
+    s = m.get("scale") or 1
+    return m.get("x", 0), m.get("y", 0), w / s, h / s
+
+
+def monitor_for(client, r, mons):
+    return (next((m for m in mons if r.get("monitor") and m.get("name") == r["monitor"]), None)
+            or next((m for m in mons if m.get("id") == client.get("monitor")), None)
+            or (mons[0] if mons else None))
+
+
+def _pct(v):
+    return round(v, 1)
+
+
+def capture(c, r=None):
+    """Read a window's size and position into rule fields, honouring the rule's units and anchor."""
+    r = normalize(r or {})
+    mons = hypr_json("monitors")
+    mon = next((m for m in mons if m.get("id") == c.get("monitor")), None)
+    ox, oy, mw, mh = mon_geom(mon) if mon else (0, 0, 1920, 1080)
+    w, h = c["size"]
+    x, y = c["at"][0] - ox, c["at"][1] - oy
+    offx = mw - x - w if r["anchor"].endswith("right") else x
+    offy = mh - y - h if r["anchor"].startswith("bottom") else y
+    out = {"monitor": mon["name"] if mon else None}
+    if r["size_unit"] == "%":
+        out.update(width=_pct(w / mw * 100), height=_pct(h / mh * 100))
+    else:
+        out.update(width=int(w), height=int(h))
+    if r["pos_unit"] == "%":
+        out.update(x=_pct(offx / mw * 100), y=_pct(offy / mh * 100))
+    else:
+        out.update(x=int(round(offx)), y=int(round(offy)))
+    return out
+
+
+def target(c, r, mons):
+    """Target size (w, h) and monitor-local position (x, y) for a client under a rule."""
+    mon = monitor_for(c, r, mons)
+    ox, oy, mw, mh = mon_geom(mon) if mon else (0, 0, 1920, 1080)
+    if r["size"]:
+        if r["size_unit"] == "%":
+            tw, th = mw * float(r["width"]) / 100, mh * float(r["height"]) / 100
+        else:
+            tw, th = float(r["width"]), float(r["height"])
+    else:
+        tw, th = c["size"]
+    offx = mw * float(r["x"]) / 100 if r["pos_unit"] == "%" else float(r["x"])
+    offy = mh * float(r["y"]) / 100 if r["pos_unit"] == "%" else float(r["y"])
+    lx = mw - tw - offx if r["anchor"].endswith("right") else offx
+    ly = mh - th - offy if r["anchor"].startswith("bottom") else offy
+    return int(round(tw)), int(round(th)), int(round(lx)), int(round(ly)), int(ox), int(oy)
+
+
+def _move_relative():
+    return load_state().get("move_relative")
+
+
+def _move_pair(addr, px, py):
+    t = f"address:{addr}"
+    return (f"movewindowpixel exact {px} {py},{t}",
+            f'hl.dsp.window.move({{ x = {px}, y = {py}, relative = false, window = "{t}" }})')
+
+
+def already_applied(c, r, mons=None):
+    mons = mons if mons is not None else hypr_json("monitors")
+    tw, th, lx, ly, ox, oy = target(c, r, mons)
+    if r["size"] and (abs(c["size"][0] - tw) > 2 or abs(c["size"][1] - th) > 2):
+        return False
+    if r["position"] == "saved" and (abs(c["at"][0] - ox - lx) > 2 or abs(c["at"][1] - oy - ly) > 2):
+        return False
+    if r["pin"] and not c.get("pinned"):
+        return False
+    return True
+
+
+def apply_rule(addr, rule, make_float=False, focus=False, client=None):
+    r = normalize(rule)
+    c = client or find_client(addr)
+    if not c:
+        return
+    t = f"address:{addr}"
+    lw = f'window = "{t}"'
+    mons = hypr_json("monitors")
+    tw, th, lx, ly, ox, oy = target(c, r, mons)
+    pairs = []
+    if make_float and not c.get("floating"):
+        pairs.append((f"setfloating {t}", f'hl.dsp.window.float({{ action = "toggle", {lw} }})'))
+    if r["size"]:
+        pairs.append((f"resizewindowpixel exact {tw} {th},{t}",
+                      f"hl.dsp.window.resize({{ x = {tw}, y = {th}, relative = false, {lw} }})"))
+    if r["pin"] and not c.get("pinned"):
+        pairs.append((f"pin {t}", f"hl.dsp.window.pin({{ {lw} }})"))
+    if focus:
+        pairs.append((f"focuswindow {t}", f"hl.dsp.focus({{ {lw} }})"))
+    calibrate = None
+    if r["position"] == "center":
+        center = ("centerwindow 1", f"hl.dsp.window.center({{ {lw} }})")
+        if lua_mode() or focus:
+            pairs.append(center)
+        else:
+            act = hypr_json("activewindow")
+            if isinstance(act, dict) and act.get("address") == addr:
+                pairs.append(center)
+    elif r["position"] == "saved":
+        rel = _move_relative()
+        pairs.append(_move_pair(addr, *((lx, ly) if rel else (ox + lx, oy + ly))))
+        if rel is None and (ox, oy) != (0, 0):
+            calibrate = (ox, oy, lx, ly)
+    dispatch_many(pairs)
+
+    if calibrate:  # learn once whether "exact" moves are global or monitor-relative
+        ox, oy, x, y = calibrate
+        time.sleep(0.4)
+        c2 = find_client(addr)
+        if c2:
+            ax, ay = c2["at"]
+            if abs(ax - x - 2 * ox) < 4 and abs(ay - y - 2 * oy) < 4:
+                set_state(move_relative=True)
+                dispatch_many([_move_pair(addr, x, y)])
+            elif abs(ax - x - ox) < 4 and abs(ay - y - oy) < 4:
+                set_state(move_relative=False)
+
+
+# ---------------------------------------------------------------- profiles
+def current_monitor_names():
+    return sorted(m["name"] for m in hypr_json("monitors") if m.get("name"))
+
+
+def active_profile(cfg, names=None):
+    if cfg.get("profile_override") in cfg["profiles"]:
+        return cfg["profile_override"]
+    names = sorted(names if names is not None else current_monitor_names())
+    for name, p in cfg["profiles"].items():
+        if sorted(p.get("monitors", [])) == names:
+            return name
+    return ""
+
+
+def rule_in_profile(r, profile):
+    return not r["profile"] or r["profile"] == profile
+
+
+def rule_matches(r, c, profile, opened=False):
+    if r["class"] != c.get("class", "") or not r["enabled"] or not rule_in_profile(r, profile):
+        return False
+    if opened and not r["on_open"]:
+        return False
+    if r["title"] and r["title"].lower() not in (c.get("title") or "").lower():
+        return False
+    ws = str(r["workspace"]).strip()
+    w = c.get("workspace") or {}
+    return not ws or ws in (str(w.get("id")), w.get("name"))
+
+
+def match_rule(cfg, c, opened=False, profile=None):
+    """First enabled rule that fits this window, else the default rule (never on open)."""
+    profile = active_profile(cfg) if profile is None else profile
+    for r in cfg["rules"]:
+        if rule_matches(r, c, profile, opened):
+            return r
+    if opened or any(r["class"] == c.get("class") for r in cfg["rules"]):
+        return None
+    d = cfg["default"]
+    return d if d["enabled"] else None
+
+
+# ---------------------------------------------------------------- modelines
+def cvt_rb(width, height, refresh=60.0):
+    """CVT reduced-blanking (v1) modeline. Non-TV timings make AMD/Intel send full-range RGB
+    over HDMI, which fixes washed-out colours on monitors that report TV modes."""
+    h_pixels = width - width % 8
+    v_lines = height
+    aspect = width / height
+    vsync = (4 if abs(aspect - 4 / 3) < .01 else 5 if abs(aspect - 16 / 9) < .01 else
+             6 if abs(aspect - 16 / 10) < .01 else 7 if abs(aspect - 5 / 4) < .01
+             or abs(aspect - 15 / 9) < .01 else 10)
+    h_period_est = ((1_000_000 / refresh) - 460) / v_lines
+    vbi_lines = int(460 / h_period_est) + 1
+    vbi_lines = max(vbi_lines, 3 + vsync + 6)
+    total_v = vbi_lines + v_lines
+    total_h = h_pixels + 160
+    clock = 0.25 * int((refresh * total_v * total_h / 1_000_000) / 0.25)
+    return (f"modeline {clock:.2f} {h_pixels} {h_pixels + 48} {h_pixels + 80} {total_h} "
+            f"{v_lines} {v_lines + 3} {v_lines + 3 + vsync} {total_v} +hsync -vsync")
+
+
+# ---------------------------------------------------------------- Lua generation
+def _num(v):
+    f = float(v)
+    return str(int(f)) if f == int(f) else f"{f:g}"
+
+
+def _size_expr(r):
+    if r["size_unit"] == "%":
+        return (f'{{ "monitor_w*{_num(float(r["width"]) / 100)}", '
+                f'"monitor_h*{_num(float(r["height"]) / 100)}" }}')
+    return f"{{ {int(float(r['width']))}, {int(float(r['height']))} }}"
+
+
+def _move_expr(r):
+    def axis(off, unit, mon, win, far):
+        o = f"{mon}*{_num(float(off) / 100)}" if unit == "%" else _num(off)
+        if not far:
+            return f'"{o}"' if unit == "%" else o
+        return f'"{mon}-{win}-{o}"'
+    x = axis(r["x"], r["pos_unit"], "monitor_w", "window_w", r["anchor"].endswith("right"))
+    y = axis(r["y"], r["pos_unit"], "monitor_h", "window_h", r["anchor"].startswith("bottom"))
+    return f"{{ {x}, {y} }}"
+
+
+def _match(r, floating=None):
+    m = [f"class = {lua_q('^(' + re.escape(r['class']) + ')$')}"]
+    if r["title"]:
+        m.append(f"title = {lua_q('(?i).*' + re.escape(r['title']) + '.*')}")
+    if str(r["workspace"]).strip():
+        m.append(f"workspace = {lua_q(str(r['workspace']).strip())}")
+    if floating is not None:
+        m.append(f"float = {'true' if floating else 'false'}")
+    return "{ " + ", ".join(m) + " }"
+
+
+def _rgba(v):
+    return lua_q(v)
+
+
+def build_lua(cfg, profile=None):
+    profile = active_profile(cfg) if profile is None else profile
+    out = ["-- Generated by hyprsidius. Changes here are overwritten; use the Hyprsidius app.",
+           f"-- Active profile: {profile or 'none'}", ""]
+
+    # monitors
+    mons = [(n, m) for n, m in cfg["monitors"].items() if m["managed"]]
+    if mons:
+        out.append("-- Monitors")
+    for name, m in mons:
+        if m["disabled"]:
+            out.append(f"pcall(hl.monitor, {{ output = {lua_q(name)}, disabled = true }})")
+            continue
+        mode = m["mode"]
+        if m["full_range"]:
+            res = re.match(r"(\d+)x(\d+)", mode or "")
+            if res:
+                mode = cvt_rb(int(res[1]), int(res[2]), float(m["refresh"]))
+        fields = [f"output = {lua_q(name)}", f"mode = {lua_q(mode)}",
+                  f"position = {lua_q(m['position'] or 'auto')}", f"scale = {_num(m['scale'])}"]
+        if int(m["transform"]):
+            fields.append(f"transform = {int(m['transform'])}")
+        if int(m["bitdepth"]) == 10:
+            fields.append("bitdepth = 10")
+        out.append(f"pcall(hl.monitor, {{ {', '.join(fields)} }})")
+        if int(m["vrr"]):
+            out.append(f"pcall(hl.monitor, {{ output = {lua_q(name)}, vrr = {int(m['vrr'])} }})")
+    if mons:
+        out.append("")
+
+    # primary monitor
+    prim = cfg.get("primary_monitor")
+    if prim:
+        out.append("-- Primary monitor")
+        out.append(f"pcall(hl.config, {{ cursor = {{ default_monitor = {lua_q(prim)} }} }})")
+        if cfg.get("primary_ws1", True) and not cfg["workspaces"]["managed"]:
+            out.append(f"pcall(hl.workspace_rule, {{ workspace = \"1\", monitor = {lua_q(prim)}, default = true }})")
+        out.append(f'pcall(hl.on, "hyprland.start", function() hl.exec_cmd({lua_q(command("--x11-primary"))}) end)')
+        out.append("")
+
+    # workspaces: which monitor each one lives on (loaded after themes, so this wins)
+    ws = cfg["workspaces"]
+    if ws["managed"] and ws["map"]:
+        out.append("-- Workspaces")
+        firsts = {}
+        for w in sorted(ws["map"], key=ws_sort_key):
+            firsts.setdefault(ws["map"][w], w)
+        if prim and prim in firsts and "1" in ws["map"] and ws["map"]["1"] == prim:
+            firsts[prim] = "1"
+        for w in sorted(ws["map"], key=ws_sort_key):
+            mon = ws["map"][w]
+            default = "true" if firsts.get(mon) == w else "false"
+            out.append(f"pcall(hl.workspace_rule, {{ workspace = {lua_q(ws_selector(w))}, monitor = {lua_q(mon)}, "
+                       f"persistent = true, default = {default} }})")
+        # Hyprland makes one workspace per monitor before rules apply; move them where they belong
+        out.append(f'pcall(hl.on, "hyprland.start", function() hl.exec_cmd({lua_q(command("--place-workspaces", "--login"))}) end)')
+        out.append("")
+
+    # appearance
+    a = cfg["appearance"]
+    if a["enabled"]:
+        out.append("-- Borders and gaps")
+        act = a["active"][:2] if a["gradient"] else a["active"][:1]
+        grad = f"{{ colors = {{ {', '.join(_rgba(c) for c in act)} }}, angle = {int(a['angle'])} }}"
+        for opt in (f"general = {{ border_size = {int(a['border_size'])} }}",
+                    f'general = {{ ["col.active_border"] = {grad} }}',
+                    f'general = {{ ["col.inactive_border"] = {_rgba(a["inactive"])} }}',
+                    f"general = {{ col = {{ active_border = {grad} }} }}",
+                    f'general = {{ col = {{ inactive_border = {_rgba(a["inactive"])} }} }}',
+                    f"general = {{ gaps_in = {int(a['gaps_in'])}, gaps_out = {int(a['gaps_out'])} }}",
+                    f"decoration = {{ rounding = {int(a['rounding'])} }}"):
+            out.append(f"pcall(hl.config, {{ {opt} }})")
+        out.append("")
+
+    # window rules: reversed so the first rule in the app wins
+    out.append("-- Window rules")
+    for r in reversed(cfg["rules"]):
+        if not r["enabled"] or not rule_in_profile(r, profile):
+            continue
+        name = lua_q(f"hyprsidius-{r['id']}")
+        if r["on_open"] and (r["size"] or r["position"] != "none" or r["pin"]):
+            ws = str(r["workspace"]).strip()
+            eff = ["float = true"] if ws else []
+            if r["size"]:
+                eff.append(f"size = {_size_expr(r)}")
+            if r["position"] == "center":
+                eff.append("center = true")
+            elif r["position"] == "saved":
+                eff.append(f"move = {_move_expr(r)}")
+            if r["pin"]:
+                eff.append("pin = true")
+            out.append(f"pcall(hl.window_rule, {{ name = {name}, match = "
+                       f"{_match(r, None if ws else True)}, {', '.join(eff)} }})")
+        # dynamic extras, one rule each so an unsupported option can't break the others
+        extras = []
+        if float(r["opacity"]) < 1:
+            extras.append(("op", f"opacity = {lua_q(_num(r['opacity']))}"))
+        if r["no_anim"]:
+            extras.append(("na", "no_anim = true"))
+        if r["border"]:
+            extras.append(("bs", f"border_size = {int(r['border_size'])}"))
+            extras.append(("bc", f"border_color = {_rgba(r['border_color'])}"))
+        rid = r["id"]
+        for key, eff in extras:
+            out.append(f"pcall(hl.window_rule, {{ name = {lua_q('hyprsidius-' + rid + '-' + key)}, "
+                       f"match = {_match(r)}, {eff} }})")
+    out.append("")
+
+    # keyboard shortcuts
+    binds = [(cfg["binds"]["save_active"], command("--save-active")),
+             (cfg["binds"]["apply_active"], command("--apply-active")),
+             (cfg["binds"]["scene_save"], command("--scene-save-current"))]
+    for sname, s in cfg["scenes"].items():
+        binds.append((s.get("bind", ""), command("--scene-restore", sname)))
+    binds = [(k, c) for k, c in binds if k.strip()]
+    if binds:
+        out.append("-- Shortcuts")
+        for key, cmd in binds:
+            out.append(f"pcall(hl.bind, {lua_q(key.strip())}, hl.dsp.exec_cmd({lua_q(cmd)}))")
+
+    # apps that should start with Hyprland
+    starts = [a["autostart"] for a in APPS if a.get("autostart")
+              and cfg["programs"].get(a["id"], {}).get("autostart", True) and app_installed(a)]
+    if starts:
+        out += ["", "-- Apps"]
+        for cmd in starts:
+            out.append(f'pcall(hl.on, "hyprland.start", function() hl.exec_cmd({lua_q(cmd)}) end)')
+    return "\n".join(out) + "\n"
+
+
+def has_rules_include(old=False):
+    want = 'require("hypr-floatsize-rules")' if old else REQUIRE_LINE
+    try:
+        return any(l.strip() == want for l in LUA_CONF.read_text().splitlines())
+    except OSError:
+        return False
+
+
+def write_rules(cfg, profile=None):
+    RULES_FILE.parent.mkdir(parents=True, exist_ok=True)
+    RULES_FILE.write_text(build_lua(cfg, profile))
+
+
+def set_rules_include(on):
+    lines = _tidy([l for l in LUA_CONF.read_text().splitlines() if l.strip() not in INCLUDE_LINES])
+    if on:
+        write_rules(load_config())
+        lines += ["", "-- hyprsidius rules", REQUIRE_LINE]
+    LUA_CONF.write_text("\n".join(lines) + "\n")
+    reload_hyprland()
+
+
+def include_is_last():
+    """True if nothing that loads a theme comes after our require line."""
+    try:
+        lines = [l.strip() for l in LUA_CONF.read_text().splitlines()]
+    except OSError:
+        return True
+    if REQUIRE_LINE not in lines:
+        return True
+    i = len(lines) - 1 - lines[::-1].index(REQUIRE_LINE)
+    return not any(("dofile(" in l or "require(" in l) and not l.startswith("--") for l in lines[i + 1:])
+
+
+def sync_rules(cfg, ensure_include=False):
+    """Regenerate the Lua file and reload. Returns True if the include line was just added."""
+    if not LUA_CONF.exists():
+        return False
+    added = False
+    if not has_rules_include():
+        if not ensure_include:
+            return False
+        set_rules_include(True)
+        added = True
+    elif not include_is_last():
+        set_rules_include(True)  # a theme was added after us: move our line back to the end
+    write_rules(cfg)
+    reload_hyprland()
+    return added
+
+
+def _tidy(lines):
+    """Drop trailing blanks and runs of blank lines left behind by removed lines."""
+    out = []
+    for l in lines:
+        if not l.strip() and len(out) >= 2 and not out[-1].strip() and not out[-2].strip():
+            continue
+        out.append(l)
+    while out and not out[-1].strip():
+        out.pop()
+    return out
+
+
+# ---------------------------------------------------------------- autostart and processes
+def conf_file():
+    return LUA_CONF if LUA_CONF.exists() else HYPR_CONF
+
+
+def _is_autostart(line):
+    l = line.strip()
+    return not l.startswith(("#", "--")) and bool(AUTOSTART_RE.search(l))
+
+
+def has_autostart():
+    try:
+        return any(_is_autostart(l) for l in conf_file().read_text().splitlines())
+    except OSError:
+        return False
+
+
+def set_autostart(on):
+    f = conf_file()
+    lines = _tidy([l for l in f.read_text().splitlines()
+                   if not _is_autostart(l) and l.strip() not in MARKERS])
+    if on:
+        cmd = command("--daemon")
+        if f.suffix == ".lua":
+            lines += ["", "-- hyprsidius",
+                      f"hl.on(\"hyprland.start\", function() hl.exec_cmd({lua_q(cmd)}) end)"]
+        else:
+            lines += ["", "# hyprsidius", f"exec-once = {cmd}"]
+    f.write_text("\n".join(lines) + "\n")
+
+
+def pid_alive(pid_file=PID_FILE, marker=b"--daemon"):
+    try:
+        pid = int(pid_file.read_text())
+        os.kill(pid, 0)
+        if marker in Path(f"/proc/{pid}/cmdline").read_bytes():
+            return pid
+    except (OSError, ValueError):
+        pass
+    return None
+
+
+def spawn(*args):
+    base = [str(BIN)] if BIN.exists() else [sys.executable, str(MAIN)]
+    subprocess.Popen([*base, *args], start_new_session=True, stdin=subprocess.DEVNULL,
+                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+def start_daemon():
+    spawn("--daemon")
+
+
+def stop_daemon():
+    pid = pid_alive()
+    if pid:
+        os.kill(pid, signal.SIGTERM)
+
+
+def tray_alive():
+    return pid_alive(TRAY_PID_FILE, b"--tray")
+
+
+def start_tray():
+    if not tray_alive():
+        spawn("--tray")
+
+
+def stop_tray():
+    pid = tray_alive()
+    if pid:
+        os.kill(pid, signal.SIGTERM)
+
+
+def tray_available():
+    try:
+        out = subprocess.run([sys.executable, "-c",
+                              "import gi; gi.require_version('AyatanaAppIndicator3','0.1');"
+                              "from gi.repository import AyatanaAppIndicator3"],
+                             capture_output=True, timeout=10)
+        return out.returncode == 0
+    except Exception:
+        return False
+
+
+# ---------------------------------------------------------------- themes
+THEMES_DIR = APP_DIR / "themes"
+THEMES = [{
+    "id": "noirglass", "name": "Noir Glass", "dir": THEMES_DIR / "noirglass-hyprland",
+    "summary": "Black frosted glass: translucent kitty, Luciole, GTK and Kvantum apps, Noctalia bar, "
+               "dock, lock and login screens, thin white borders and 12 px corners.",
+    "preview": "base/wallpaper/noirglass-ridge.png",
+    "marker": "-- >>> Noir Glass (install.sh) >>>", "module": HYPR_DIR / "noirglass" / "init.lua",
+    "border": {"border_size": 1, "active": ["rgba(ffffff40)", "rgba(ffffff40)"], "gradient": False,
+               "angle": 45, "inactive": "rgba(ffffff14)", "rounding": 12, "gaps_in": 4, "gaps_out": 8},
+}]
+
+
+def theme_installed(t):
+    try:
+        return t["module"].exists() and t["marker"] in LUA_CONF.read_text()
+    except OSError:
+        return False
+
+
+def installed_theme():
+    return next((t for t in THEMES if theme_installed(t)), None)
+
+
+TERMINALS = [("kitty", ["kitty", "--title", "Hyprsidius", "-e"]), ("foot", ["foot", "-T", "Hyprsidius"]),
+             ("alacritty", ["alacritty", "-e"]), ("wezterm", ["wezterm", "start", "--"]),
+             ("konsole", ["konsole", "-e"]), ("ghostty", ["ghostty", "-e"]),
+             ("xdg-terminal-exec", ["xdg-terminal-exec"])]
+
+
+def run_in_terminal(script):
+    """Run a bash script in a terminal window so sudo prompts and progress are visible."""
+    for name, pre in TERMINALS:
+        if shutil.which(name):
+            subprocess.Popen([*pre, "bash", "-c", script], start_new_session=True,
+                             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            return name
+    return None
+
+
+def theme_job(t, action, opts=()):
+    """Install, update monitors for, or remove a theme, then put Hyprsidius back in charge of overrides."""
+    script = {"install": "install.sh", "config": "install.sh", "uninstall": "uninstall.sh"}[action]
+    args = list(opts) + (["--config"] if action == "config" else [])
+    body = (f"cd {shlex.quote(str(t['dir']))} && bash {script} {' '.join(shlex.quote(a) for a in args)}; "
+            f"{command('--post-theme')}; echo; read -r -p 'Done. Press Enter to close. ' _")
+    return run_in_terminal(body)
+
+
+# ---------------------------------------------------------------- apps
+APPS = [{
+    "id": "cachy-update", "name": "Cachy Update", "pkg": "cachy-update",
+    "icon": "system-software-update",
+    "summary": "CachyOS's update notifier: a tray icon that shows when repo and AUR updates are ready "
+               "and installs them with a click, with pre and post update checks.",
+    "post": ["cachy-update --check --enable", "cachy-update --tray --enable"],
+    "run": "cachy-update --tray",
+    "autostart": "sleep 3 && cachy-update --tray",
+    "autostart_label": "Start its tray icon with Hyprland",
+}]
+
+
+SIMPLE_APPS = [
+    {"id": "helium", "name": "Helium", "pkg": "helium-browser-bin", "summary": "Private, fast Chromium-based browser",
+     "alts": ["helium-browser-beta-bin", "helium-bin", "helium-browser"], "bins": ["helium", "helium-browser"],
+     "flatpaks": ["net.imput.helium"], "icons": ["helium", "helium-browser", "web-browser"]},
+    {"id": "discord", "name": "Discord", "pkg": "discord", "summary": "Voice, video and text chat",
+     "alts": ["discord-canary", "discord-ptb"], "bins": ["discord"], "flatpaks": ["com.discordapp.Discord"],
+     "icons": ["discord", "com.discordapp.Discord"]},
+    {"id": "spotify-launcher", "name": "Spotify", "pkg": "spotify-launcher",
+     "summary": "Official Spotify client, kept up to date by spotify-launcher",
+     "alts": ["spotify"], "bins": ["spotify-launcher", "spotify"], "flatpaks": ["com.spotify.Client"],
+     "icons": ["spotify-launcher", "spotify", "com.spotify.Client"]},
+    {"id": "starship", "name": "Starship", "pkg": "starship", "summary": "Fast, customisable shell prompt",
+     "alts": [], "bins": ["starship"], "icons": ["utilities-terminal"]},
+    {"id": "kitty", "name": "kitty", "pkg": "kitty", "summary": "GPU-accelerated terminal",
+     "alts": ["kitty-git"], "bins": ["kitty"], "icons": ["kitty", "utilities-terminal"]},
+]
+for _a in SIMPLE_APPS:
+    _a["simple"] = True
+APPS += SIMPLE_APPS
+
+_PKG_CACHE = {"t": 0, "pkgs": {}, "flatpaks": set()}
+
+
+def _installed_index(max_age=3):
+    """All installed pacman packages and Flatpak apps, read once and reused briefly."""
+    if time.monotonic() - _PKG_CACHE["t"] > max_age:
+        pkgs, flats = {}, set()
+        try:
+            out = subprocess.run(["pacman", "-Q"], capture_output=True, text=True, timeout=10).stdout
+            for line in out.splitlines():
+                parts = line.split()
+                if len(parts) >= 2:
+                    pkgs[parts[0]] = parts[1]
+        except Exception:
+            pass
+        if shutil.which("flatpak"):
+            try:
+                out = subprocess.run(["flatpak", "list", "--app", "--columns=application"],
+                                     capture_output=True, text=True, timeout=10).stdout
+                flats = set(out.split())
+            except Exception:
+                pass
+        _PKG_CACHE.update(t=time.monotonic(), pkgs=pkgs, flatpaks=flats)
+    return _PKG_CACHE["pkgs"], _PKG_CACHE["flatpaks"]
+
+
+def app_status(a):
+    """How an app is installed: {'via': 'pacman'|'flatpak'|'other', 'name', 'version'} or None.
+    Checks the package, known alternative packages, Flatpak and the command itself."""
+    pkgs, flats = _installed_index()
+    for p in [a["pkg"], *a.get("alts", [])]:
+        if p in pkgs:
+            return {"via": "pacman", "name": p, "version": pkgs[p]}
+    for f in a.get("flatpaks", []):
+        if f in flats:
+            return {"via": "flatpak", "name": f, "version": None}
+    for b in a.get("bins", []):
+        path = shutil.which(b)
+        if path:
+            return {"via": "other", "name": path, "version": None}
+    return None
+
+
+def app_installed(a):
+    return app_status(a) is not None
+
+
+def app_version(a):
+    st = app_status(a)
+    return st and st["version"]
+
+
+def app_source(a):
+    """'repo' if pacman can install it, 'aur' otherwise."""
+    try:
+        r = subprocess.run(["pacman", "-Si", a["pkg"]], capture_output=True, timeout=10)
+        return "repo" if r.returncode == 0 else "aur"
+    except Exception:
+        return "aur"
+
+
+def install_script(pkgs):
+    """Bash that installs packages in one go: everything the official repos have in a single pacman
+    run, then anything left from the AUR in a single helper run. sudo asks for the password once."""
+    q = " ".join(shlex.quote(p) for p in pkgs)
+    return f"""sudo -v || exit 1
+REPO=(); AUR=()
+for p in {q}; do
+  if pacman -Q "$p" >/dev/null 2>&1; then echo ":: $p is already installed"
+  elif pacman -Si "$p" >/dev/null 2>&1; then REPO+=("$p")
+  else AUR+=("$p"); fi
+done
+if [ ${{#REPO[@]}} -gt 0 ]; then
+  echo ":: From the official repos (pacman): ${{REPO[*]}}"
+  sudo pacman -S --needed --noconfirm "${{REPO[@]}}" || exit 1
+fi
+if [ ${{#AUR[@]}} -gt 0 ]; then
+  H="$(command -v paru || command -v yay)"
+  if [ -z "$H" ]; then
+    echo ":: Installing the paru AUR helper from the repos first"
+    sudo pacman -S --needed --noconfirm paru && H=paru
+  fi
+  [ -n "$H" ] || {{ echo "!! Not in the repos and no AUR helper available: ${{AUR[*]}}"; exit 1; }}
+  echo ":: From the AUR ($H): ${{AUR[*]}}"
+  "$H" -S --needed --noconfirm "${{AUR[@]}}" || exit 1
+fi"""
+
+
+def app_job(a, action):
+    return apps_job([a], action)
+
+
+def apps_job(apps, action):
+    """Install or remove several apps in one terminal window, with one password prompt."""
+    _PKG_CACHE["t"] = 0  # re-check after the window closes
+    if action == "install":
+        steps = [install_script([a["pkg"] for a in apps])]
+        for a in apps:
+            steps += [f"{c} || true" for c in a.get("post", [])]
+            if a.get("run"):
+                steps.append(f"(setsid -f {a['run']} >/dev/null 2>&1 || true)")
+    else:
+        names = []
+        for a in apps:
+            st = app_status(a)
+            names.append(st["name"] if st and st["via"] == "pacman" else a["pkg"])
+        steps = [f"sudo pacman -Rns --noconfirm {' '.join(shlex.quote(n) for n in names)}"]
+    body = ("(\n" + "\n".join(steps) + "\n) && echo && echo ':: Done' || echo '!! Something failed, see above'; "
+            f"{command('--post-app')}; echo; read -r -p 'Press Enter to close. ' _")
+    return run_in_terminal(body)
+
+
+def set_x11_primary(name=None):
+    """Mark the primary monitor for X11 apps and games (XWayland reads it through xrandr)."""
+    if name is None:
+        name = load_config().get("primary_monitor")
+    if not name or not shutil.which("xrandr"):
+        return False
+    try:
+        return subprocess.run(["xrandr", "--output", name, "--primary"], capture_output=True,
+                              timeout=5).returncode == 0
+    except Exception:
+        return False
+
+
+# ---------------------------------------------------------------- workspaces
+DEFAULT_WORKSPACES = ["1", "2", "3", "4", "5", "gaming"]
+
+
+def ws_sort_key(w):
+    return (not str(w).isdigit(), int(w) if str(w).isdigit() else 0, str(w))
+
+
+def ws_selector(w):
+    return str(w) if str(w).isdigit() else f"name:{w}"
+
+
+def noirglass_workspaces(primary, names):
+    """The Noir Glass layout: main monitor gets 1 and gaming, the next monitor gets 2 to 5."""
+    others = [n for n in names if n != primary]
+    second = others[0] if others else primary
+    return {"1": primary, "gaming": primary, **{str(i): second for i in range(2, 6)}}
+
+
+def place_workspaces(cfg=None, login=False):
+    """Move existing workspaces onto their monitors now (rules only cover new workspaces)."""
+    cfg = cfg or load_config()
+    ws = cfg["workspaces"]
+    if not ws["managed"] or not ws["map"]:
+        return
+    connected = set(current_monitor_names())
+    act = hypr_json("activeworkspace") or {}
+    pairs = []
+    for w, mon in sorted(ws["map"].items(), key=lambda kv: ws_sort_key(kv[0])):
+        if mon in connected:
+            sel = ws_selector(w)
+            pairs.append((f"moveworkspacetomonitor {sel} {mon}",
+                          f"hl.dsp.workspace.move({{ workspace = {lua_q(sel)}, monitor = {lua_q(mon)} }})"))
+    back = "1" if login else (act.get("name") or str(act.get("id", "1")))
+    sel = ws_selector(back)
+    pairs.append((f"workspace {sel}", f"hl.dsp.focus({{ workspace = {lua_q(sel)} }})"))
+    dispatch_many(pairs)
+
+
+# ---------------------------------------------------------------- updates from GitHub
+REPO = "asidius/hyprsidius"
+UPDATE_CMD = f"curl -fsSL https://raw.githubusercontent.com/{REPO}/main/get.sh | bash"
+
+
+def _vtuple(v):
+    return tuple(int(x) for x in re.findall(r"\d+", v)[:3])
+
+
+def latest_version(timeout=6):
+    """Newest version on GitHub, or None if it can't be reached."""
+    import urllib.request
+    try:
+        url = f"https://raw.githubusercontent.com/{REPO}/main/VERSION"
+        with urllib.request.urlopen(url, timeout=timeout) as r:
+            return r.read().decode().strip() or None
+    except Exception:
+        return None
+
+
+def update_available():
+    v = latest_version()
+    return v if v and _vtuple(v) > _vtuple(VERSION) else None
+
+
+def run_update():
+    """Download and install the latest version in a terminal window (settings are kept)."""
+    return run_in_terminal(f"{UPDATE_CMD}; echo; read -r -p 'Done. Reopen Hyprsidius to use the new version. "
+                           f"Press Enter to close. ' _")

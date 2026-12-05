@@ -1,0 +1,20 @@
+@import url("noctalia.css");
+
+/* Noir Glass translucency for GTK 3 (adw-gtk3) and GTK 4 / libadwaita.
+   Goes after Noctalia's colour import so these alpha values win. KWin's Better Blur frosts what shows through. */
+@define-color window_bg_color      alpha(#0a0a0b, 0.72);
+@define-color view_bg_color        alpha(#0a0a0b, 0.50);
+@define-color headerbar_bg_color   alpha(#0a0a0b, 0.30);
+@define-color headerbar_backdrop_color alpha(#0a0a0b, 0.30);
+@define-color sidebar_bg_color     alpha(#0a0a0b, 0.30);
+@define-color sidebar_backdrop_color alpha(#0a0a0b, 0.30);
+@define-color secondary_sidebar_bg_color alpha(#0a0a0b, 0.30);
+@define-color card_bg_color        alpha(#ffffff, 0.04);
+@define-color dialog_bg_color      alpha(#0c0c0d, 0.86);
+@define-color popover_bg_color     alpha(#0e0e0f, 0.92);
+@define-color thumbnail_bg_color   alpha(#ffffff, 0.05);
+/* GTK3 legacy names some apps still read */
+@define-color theme_bg_color       alpha(#0a0a0b, 0.72);
+@define-color theme_base_color     alpha(#0a0a0b, 0.50);
+@define-color theme_unfocused_bg_color   alpha(#0a0a0b, 0.72);
+@define-color theme_unfocused_base_color alpha(#0a0a0b, 0.50);

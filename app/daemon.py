@@ -1,0 +1,110 @@
+"""Background resizer: listens to Hyprland events and applies rules."""
+
+import os
+import signal
+import socket
+import sys
+import threading
+import time
+
+from core import (CONFIG_FILE, PID_FILE, RUNTIME, active_profile, already_applied, apply_rule,
+                  find_client, has_rules_include, hypr_json, load_config, load_state, match_rule,
+                  pid_alive, place_workspaces, reload_hyprland, set_state, set_x11_primary, start_tray,
+                  write_rules)
+
+
+def run_daemon():
+    if pid_alive():
+        print("hyprsidius daemon already running")
+        return
+    sig = os.environ.get("HYPRLAND_INSTANCE_SIGNATURE")
+    if not sig:
+        sys.exit("Not running under Hyprland")
+
+    PID_FILE.write_text(str(os.getpid()))
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
+
+    state = {"cfg": load_config(), "mtime": None, "recent": {}, "profile": None, "mon_timer": None}
+    lock = threading.Lock()
+
+    def cfg():
+        try:
+            m = CONFIG_FILE.stat().st_mtime
+        except OSError:
+            m = 0
+        if m != state["mtime"]:
+            state["mtime"], state["cfg"] = m, load_config()
+            state["profile"] = active_profile(state["cfg"])
+        return state["cfg"]
+
+    def check_profile():
+        """Monitor plugged or unplugged: switch layout profile if needed."""
+        c = load_config()
+        state["cfg"] = c
+        p = active_profile(c)
+        state["profile"] = p
+        set_x11_primary(c.get("primary_monitor"))
+        if state.get("started"):
+            place_workspaces(c)  # a monitor came or went: put workspaces back where they belong
+        if load_state().get("active_profile") != p:
+            set_state(active_profile=p)
+            if has_rules_include():
+                write_rules(c, p)
+                reload_hyprland()
+
+    def on_monitor_change():
+        if state["mon_timer"]:
+            state["mon_timer"].cancel()
+        state["mon_timer"] = threading.Timer(1.0, check_profile)  # wait for the setup to settle
+        state["mon_timer"].start()
+
+    def handle(addr, opened, retry=True):
+        with lock:
+            now = time.monotonic()
+            if now - state["recent"].get(addr, 0) < 0.3:
+                return
+            c = find_client(addr)
+            if not c or not c.get("floating"):
+                if opened and retry and c:  # a float rule may land a moment later
+                    threading.Timer(0.15, handle, (addr, opened, False)).start()
+                return
+            conf = cfg()
+            rule = match_rule(conf, c, opened, state["profile"])
+            if not rule:
+                if opened and retry:  # titles are often set just after opening
+                    threading.Timer(0.25, handle, (addr, opened, False)).start()
+                return
+            if opened and already_applied(c, rule):  # native rule already placed it
+                return
+            state["recent"][addr] = now
+        apply_rule(addr, rule, client=c)
+
+    cfg()
+    check_profile()
+    state["started"] = True
+    if state["cfg"]["tray"]:
+        start_tray()
+
+    try:
+        s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        s.connect(str(RUNTIME / "hypr" / sig / ".socket2.sock"))
+        with s, s.makefile("r", errors="replace") as f:
+            for line in f:
+                ev, _, data = line.rstrip("\n").partition(">>")
+                if ev.startswith("monitoradded") or ev.startswith("monitorremoved"):
+                    on_monitor_change()
+                    continue
+                parts = data.split(",")
+                if ev == "openwindow":
+                    opened = True
+                elif (ev == "changefloatingmode" and parts[-1] == "1") or ev == "movewindowv2":
+                    opened = False
+                else:
+                    continue
+                threading.Thread(target=handle, args=("0x" + parts[0], opened), daemon=True).start()
+    finally:
+        try:
+            if PID_FILE.read_text() == str(os.getpid()):
+                PID_FILE.unlink()
+        except OSError:
+            pass

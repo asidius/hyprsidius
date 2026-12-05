@@ -1,0 +1,24 @@
+# Noir Glass - Luciole (installed to ~/.config/luciole/config.toml)
+# Colours come from Noctalia's "luciole" template (~/.config/luciole/colors.toml).
+schema_version = 1
+
+[browser]
+view_mode = "grid"
+grid_icon_size = 80
+density = "comfortable"
+show_hidden = false
+show_preview = true
+preview_width = 320
+activation_mode = "double_click"
+typing_mode = "search"
+switch_to_new_tab = true
+confirm_permanent_deletion = true
+restore_last_window = false
+compact_menus = true
+show_close_buttons = true
+background_opacity = 0.62
+corner_radius_scale = 1.0
+sort_by = "name"
+directories_first = true
+hidden_last = false
+terminal_command = "kitty"

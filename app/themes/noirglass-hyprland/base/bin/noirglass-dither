@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+# Turn any picture into a monochrome dithered fastfetch logo (like the bust in the reference rice).
+# Usage: noirglass-dither <image> [width_px=420]
+set -euo pipefail
+in="${1:?usage: noirglass-dither <image> [width]}"; w="${2:-420}"
+out="$HOME/.config/fastfetch/logo.png"
+command -v magick >/dev/null || { echo "needs imagemagick: sudo pacman -S imagemagick"; exit 1; }
+magick "$in" -resize "${w}x" -colorspace Gray -normalize -level 8%,92% \
+  -ordered-dither o4x4,4 \
+  \( +clone -threshold 6% \) -alpha off -compose CopyOpacity -composite \
+  "$out"
+echo "logo -> $out"

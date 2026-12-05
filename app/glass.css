@@ -1,0 +1,23 @@
+/* Hyprsidius glass: see-through backgrounds so Hyprland's blur shows behind the window.
+   libadwaita 1.6+ reads these CSS variables; the @define-color lines cover older versions. */
+:root {
+  --window-bg-color: rgba(10, 10, 11, 0.72);
+  --view-bg-color: rgba(10, 10, 11, 0.50);
+  --headerbar-bg-color: rgba(10, 10, 11, 0.30);
+  --headerbar-backdrop-color: rgba(10, 10, 11, 0.30);
+  --sidebar-bg-color: rgba(10, 10, 11, 0.30);
+  --sidebar-backdrop-color: rgba(10, 10, 11, 0.30);
+  --secondary-sidebar-bg-color: rgba(10, 10, 11, 0.30);
+  --card-bg-color: rgba(255, 255, 255, 0.04);
+  --dialog-bg-color: rgba(12, 12, 13, 0.86);
+  --popover-bg-color: rgba(14, 14, 15, 0.92);
+  --thumbnail-bg-color: rgba(255, 255, 255, 0.05);
+}
+@define-color window_bg_color alpha(#0a0a0b, 0.72);
+@define-color view_bg_color alpha(#0a0a0b, 0.50);
+@define-color headerbar_bg_color alpha(#0a0a0b, 0.30);
+@define-color sidebar_bg_color alpha(#0a0a0b, 0.30);
+@define-color card_bg_color alpha(#ffffff, 0.04);
+@define-color dialog_bg_color alpha(#0c0c0d, 0.86);
+@define-color popover_bg_color alpha(#0e0e0f, 0.92);
+stacksidebar, stacksidebar list { background: transparent; }

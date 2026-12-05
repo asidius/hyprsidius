@@ -1,0 +1,62 @@
+# Noir Glass - Noctalia settings for Hyprland (~/.config/noctalia/zz-noirglass.toml, merged after config.toml)
+# Hyprland has ext-session-lock, so Noctalia's own lock screen and idle handling are used.
+
+# Tiling: the dock reserves its own strip so windows never sit under it
+[dock]
+reserve_space = true
+icon_size           = 24
+main_axis_padding   = 7
+cross_axis_padding  = 4
+item_spacing        = 3
+radius              = 10
+margin_edge         = 4
+magnification_scale = 1.15
+
+# Hyprland blurs the whole layer surface except pixels under ignore_alpha (0.25 in the layer rule);
+# shadows stay below that so they are not blurred into a halo
+[shell.shadow]
+alpha = 0.22
+
+[lockscreen]
+enabled             = true
+lock_before_suspend = true
+blurred_desktop     = false
+transition          = ["fade", "disc", "honeycomb"]
+transition_duration = 900
+edge_smoothness     = 0.3
+blur_intensity      = 0.55
+tint_intensity      = 0.35
+
+[shell.session]
+grid = false
+
+[[shell.session.actions]]
+action = "lock"
+
+[[shell.session.actions]]
+action = "lock_and_suspend"
+label  = "Sleep"
+glyph  = "zzz"
+
+[[shell.session.actions]]
+action = "logout"
+
+[[shell.session.actions]]
+action = "reboot"
+
+[[shell.session.actions]]
+action  = "shutdown"
+variant = "destructive"
+
+[idle]
+pre_action_fade_seconds = 2.0
+
+[idle.behavior.lock]
+timeout = 600
+action  = "lock"
+enabled = true
+
+[idle.behavior.screen-off]
+timeout = 900
+action  = "screen_off"
+enabled = true

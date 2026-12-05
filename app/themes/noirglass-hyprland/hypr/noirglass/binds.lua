@@ -1,0 +1,57 @@
+-- Noir Glass keys: your Omarchy/Hyprland layout on top of the CachyOS dots.
+-- CachyOS's own Noctalia keys stay as they are (Super+Space launcher, Super+X control center, Super+L lock,
+-- Super+V clipboard, Super+Z settings, Super+Tab window switcher, Print capture).
+local M = "SUPER"
+local B, X = NG.bind, NG.exec
+
+-- windows
+B(M .. " + Q",          function() return hl.dsp.window.close() end)
+B(M .. " + Escape",     function() return hl.dsp.exec_cmd("hyprctl kill") end)
+B(M .. " + ALT + Space", function() return hl.dsp.window.float({ action = "toggle" }) end)
+B(M .. " + D",          function() return hl.dsp.window.fullscreen({ mode = 1 }) end)   -- maximize
+B(M .. " + F",          function() return hl.dsp.window.fullscreen() end)
+B(M .. " + J",          function() return hl.dsp.layout("togglesplit") end)
+
+-- focus / move with the arrow keys
+for key, dir in pairs({ Left = "left", Right = "right", Up = "up", Down = "down" }) do
+  B(M .. " + " .. key,             function() return hl.dsp.focus({ direction = dir }) end)
+  B(M .. " + SHIFT + " .. key,     function() return hl.dsp.window.move({ direction = dir }) end)
+end
+
+-- mouse: drag with Super+left button, step through workspaces with Super+wheel
+B(M .. " + mouse:272", function() return hl.dsp.window.drag() end, { mouse = true })
+B(M .. " + mouse_up",   function() return hl.dsp.focus({ workspace = "m-1" }) end)
+B(M .. " + mouse_down", function() return hl.dsp.focus({ workspace = "m+1" }) end)
+
+-- Super+1..5 moves the active window there and follows it (your binds); Super+Shift+1..5 only switches.
+-- Super+G / Super+Shift+G: the gaming workspace.
+for slot, ws in ipairs(NG.workspace_ids or { 1, 2, 3, 4, 5 }) do
+  local code = "code:" .. tostring(slot + 9)
+  B(M .. " + " .. code,           function() return hl.dsp.window.move({ workspace = ws }) end)
+  B(M .. " + SHIFT + " .. code,   function() return hl.dsp.focus({ workspace = ws }) end)
+end
+B(M .. " + G",         function() return hl.dsp.focus({ workspace = "name:gaming" }) end)
+B(M .. " + SHIFT + G", function() return hl.dsp.window.move({ workspace = "name:gaming" }) end)
+
+-- apps
+B(M .. " + Return", X("kitty"))
+B(M .. " + T",      X("kitty"))
+B(M .. " + E",      X("luciole"))
+B(M .. " + W",      X("firefox"))
+B(M .. " + C",      X("kcalc"))
+B("XF86Calculator", X("kcalc"))
+
+-- screenshots through Noctalia
+B(M .. " + SHIFT + S", NG.shell("noctalia msg screenshot-region"))
+B(M .. " + SHIFT + A", NG.shell("noctalia msg screenshot-annotate"))
+
+-- volume, media, brightness through Noctalia (shows its OSD), also on the lock screen
+local L = { locked = true }
+B("XF86AudioRaiseVolume",  NG.shell("noctalia msg volume-up"), L)
+B("XF86AudioLowerVolume",  NG.shell("noctalia msg volume-down"), L)
+B("XF86AudioMute",         NG.shell("noctalia msg volume-mute"), L)
+B("XF86AudioPlay",         NG.shell("noctalia msg media toggle"), L)
+B("XF86AudioNext",         NG.shell("noctalia msg media next"), L)
+B("XF86AudioPrev",         NG.shell("noctalia msg media previous"), L)
+B("XF86MonBrightnessUp",   NG.shell("noctalia msg brightness-up"), L)
+B("XF86MonBrightnessDown", NG.shell("noctalia msg brightness-down"), L)

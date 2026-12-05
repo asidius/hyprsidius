@@ -1,0 +1,127 @@
+#!/usr/bin/env python3
+"""Hyprsidius (hyprsidius) - per-app floating layouts, scenes, profiles,
+borders and monitor settings for Hyprland.
+
+  hyprsidius                        open the app
+  hyprsidius --daemon               background service
+  hyprsidius --tray                 tray icon
+  hyprsidius --save-active          save the focused window's size and position
+  hyprsidius --apply-active         restore the focused window's saved layout
+  hyprsidius --scene-save NAME [WS] save floating windows on a workspace as a scene
+  hyprsidius --scene-save-current   save the current workspace as a scene
+  hyprsidius --scene-restore NAME   restore a scene
+  hyprsidius --profile NAME|auto    force a layout profile, or go back to automatic
+"""
+
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+
+def main(argv):
+    if not argv:
+        from gui import run_gui
+        return run_gui()
+    cmd, args = argv[0], argv[1:]
+    if cmd == "--daemon":
+        from daemon import run_daemon
+        return run_daemon()
+    if cmd == "--tray":
+        from tray import run_tray
+        return run_tray()
+    if cmd == "--post-install":
+        return post_install()
+    if cmd == "--place-workspaces":
+        import time
+        import core
+        if "--login" in args:
+            time.sleep(1)  # let monitors and the bar settle
+        return core.place_workspaces(login="--login" in args)
+    if cmd == "--x11-primary":
+        import time
+        import core
+        time.sleep(2)  # XWayland starts on demand; give it a moment at login
+        return core.set_x11_primary()
+    if cmd == "--post-app":
+        import core
+        core.sync_rules(core.load_config())  # add or drop app startup lines
+        return None
+    if cmd == "--post-theme":
+        import core
+        if core.LUA_CONF.exists() and core.has_rules_include():
+            core.set_rules_include(True)  # keep Hyprsidius last so its borders and rules still win
+        return print("Hyprsidius settings re-applied on top of the theme")
+    import actions
+    if cmd == "--save-active":
+        return actions.save_active()
+    if cmd == "--apply-active":
+        return actions.apply_active()
+    if cmd == "--scene-save" and args:
+        n = actions.scene_save(args[0], args[1] if len(args) > 1 else None)
+        return print(f"Saved {n} windows")
+    if cmd == "--scene-save-current":
+        return actions.scene_save_current()
+    if cmd == "--scene-restore" and args:
+        return actions.scene_restore(args[0])
+    if cmd == "--profile" and args:
+        return actions.set_profile(args[0])
+    print(__doc__)
+    return 1
+
+
+def post_install():
+    """Point startup lines and generated rules at this install (and carry over the old
+    Float Sizes / hypr-floatsize setup), then restart the service."""
+    import os
+    import signal
+    import time
+    import core
+    was_running = bool(core.pid_alive()) or bool(core.pid_alive(core.OLD_PID_FILE))
+    had_tray = bool(core.pid_alive(core.OLD_TRAY_PID_FILE, b"--tray")) or bool(core.tray_alive())
+    for pf, mk in ((core.OLD_PID_FILE, b"--daemon"), (core.PID_FILE, b"--daemon"),
+                   (core.OLD_TRAY_PID_FILE, b"--tray"), (core.TRAY_PID_FILE, b"--tray")):
+        pid = core.pid_alive(pf, mk)
+        if pid:
+            os.kill(pid, signal.SIGTERM)
+    core.load_config()  # copies settings from the old name if needed
+    core.backup_config(f"before-{core.VERSION}")  # a copy of your settings from before this upgrade
+    cfg = core.load_config()  # migrates the format if this version changed it (old copy kept in backups/)
+    core.save_config(cfg)
+    if core.has_autostart():
+        core.set_autostart(True)
+    if core.LUA_CONF.exists() and (core.has_rules_include() or core.has_rules_include(old=True)):
+        core.set_rules_include(True)  # swaps the old require line for the new one
+        core.OLD_RULES_FILE.unlink(missing_ok=True)
+    time.sleep(0.5)
+    if (was_running or core.has_autostart()) and os.environ.get("HYPRLAND_INSTANCE_SIGNATURE"):
+        core.start_daemon()  # starts the tray too if it's turned on
+    elif had_tray:
+        core.start_tray()
+    fix_theme_gtk4()
+    print("Hyprsidius", core.VERSION, "installed")
+
+
+def fix_theme_gtk4():
+    """Noir Glass's GTK 4 file predates libadwaita's CSS variables; add them so libadwaita apps go glassy too.
+    Only touches the file the theme installed, and keeps a copy first."""
+    import shutil
+    from pathlib import Path
+    import core
+    f = core.XDG_CONFIG / "gtk-4.0" / "gtk.css"
+    src = core.THEMES_DIR / "noirglass-hyprland" / "apps" / "gtk" / "gtk4.css"
+    try:
+        text = f.read_text()
+    except OSError:
+        return
+    if "Noir Glass translucency" not in text or "--window-bg-color" in text or not src.exists():
+        return
+    block = src.read_text().split("/* libadwaita 1.6+", 1)
+    if len(block) < 2:
+        return
+    shutil.copy2(f, f.with_name("gtk.css.pre-hyprsidius"))
+    f.write_text(text.rstrip("\n") + "\n\n/* libadwaita 1.6+" + block[1])
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]) or 0)

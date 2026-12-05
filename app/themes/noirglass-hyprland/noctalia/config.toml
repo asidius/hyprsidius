@@ -1,0 +1,160 @@
+# Noir Glass for Noctalia on Hyprland (~/.config/noctalia/config.toml)
+# Installed to ~/.config/noctalia/config.toml. Changes made in Noctalia's Settings window are stored
+# separately in ~/.local/state/noctalia/settings.toml and win over this file.
+
+# ── Theme ────────────────────────────────────────────────────────────────────
+[theme]
+mode              = "dark"
+shell_mode        = "follow"
+source            = "custom"
+custom_palette    = "NoirGlass"        # ~/.config/noctalia/palettes/NoirGlass.json
+pure_black_dark   = false
+sync_color_scheme = true               # tells GTK/Electron/Firefox "prefer dark" through the portal
+
+[theme.templates]
+enable_builtin_templates   = true
+builtin_ids                = ["gtk3", "gtk4", "luciole"]   # GTK apps + Luciole follow the NoirGlass palette
+enable_community_templates = false
+
+# ── Shell ────────────────────────────────────────────────────────────────────
+[shell]
+corner_radius_scale        = 1.0
+font_family                = "JetBrainsMono Nerd Font"
+popup_shadows              = true
+polkit_agent               = true      # Noctalia answers password prompts (no polkit-kde-agent in this session)
+setup_wizard_enabled       = false
+telemetry_enabled          = false
+settings_window_translucent = true
+clipboard_enabled          = true
+show_location              = false
+
+[shell.animation]
+enabled = true
+speed   = 1.15
+
+[shell.shadow]
+direction = "down"
+alpha     = 0.5
+
+[shell.panel]
+transparency_mode        = "glass"     # frosted floating panels, translucent cards
+borders                  = true
+border_color             = "outline_variant"
+border_width             = 1.0
+shadow                   = true
+launcher_placement       = "floating"
+launcher_position        = "center"
+clipboard_placement      = "floating"
+clipboard_position       = "center"
+control_center_placement = "attached"
+session_placement        = "floating"
+wallpaper_placement      = "attached"
+
+[shell.launcher]
+layout          = "full"
+width           = 760
+search_position = "top"
+default_view    = "recent"
+compact         = false
+pinned          = ["dev.noctalia.luciole", "kitty", "firefox", "discord", "steam", "spotify-launcher"]
+
+[shell.window_switcher]
+style = "carousel"
+
+# Lock screen, power menu and idle live in zz-noirglass.toml (merged after this file).
+
+[shell.greeter_sync]
+auto_sync = false                     # the login screen is configured declaratively by the installer
+
+# ── Wallpaper ────────────────────────────────────────────────────────────────
+[wallpaper]
+enabled             = true
+fill_mode           = "crop"
+fill_color          = "#060606"
+transition          = ["fade", "disc", "honeycomb"]
+transition_duration = 900
+directory           = "@WALLDIR@"
+
+[wallpaper.default]
+path = "@WALLPAPER@"
+
+# ── Bar: floating black glass strip ──────────────────────────────────────────
+[bar]
+order = ["main"]
+
+[bar.main]
+position           = "top"
+layer              = "top"
+thickness          = 32
+background_opacity = 0.42
+compositor_blur    = true
+border             = "outline_variant"
+border_width       = 1.0
+shadow             = true
+radius             = 12
+margin_edge        = 8
+margin_ends        = 8
+padding            = 12
+widget_spacing     = 12
+font_weight        = 500
+hover_highlight    = true
+auto_hide          = false            # Better Blur leaves a ghost behind auto-hidden layer surfaces
+reserve_space      = true
+capsule            = false
+start  = ["launcher", "workspaces", "active_window"]
+center = ["clock"]
+end    = ["media", "tray", "network", "bluetooth", "volume", "notifications", "session"]
+
+[widget.launcher]
+glyph = "noctalia"
+
+# workspaces: plain faint numbers, the active one a bit brighter
+[widget.workspaces]
+style = "minimal"
+display = "id"
+focused_color = "#a8a8ae"
+occupied_color = "#5c5c62"
+empty_color = "#3e3e43"
+change_color_on_hover = false
+
+# ── Dock: floating, magnifying, running dots ─────────────────────────────────
+[dock]
+enabled             = true
+position            = "bottom"
+icon_size           = 24
+icon_shadow         = true
+main_axis_padding   = 7
+cross_axis_padding  = 4
+item_spacing        = 3
+background_opacity  = 0.42
+compositor_blur     = true
+border              = "outline_variant"
+border_width        = 1.0
+shadow              = true
+radius              = 10
+margin_edge         = 4
+show_running        = true
+auto_hide           = false
+reserve_space       = true
+magnification       = true
+magnification_scale = 1.15
+active_scale        = 1.0
+inactive_scale      = 0.9
+inactive_opacity    = 0.9
+show_instance_count = true
+show_dots           = true
+pinned              = ["dev.noctalia.luciole", "kitty", "firefox", "discord", "steam", "spotify-launcher"]
+
+# ── Notifications / OSD: same glass ──────────────────────────────────────────
+[notification]
+enable_daemon      = true
+background_opacity = 0.6
+border             = true
+border_color       = "outline_variant"
+border_width       = 1
+
+[osd]
+position           = "top_center"
+background_opacity = 0.6
+border             = true
+border_color       = "outline_variant"
