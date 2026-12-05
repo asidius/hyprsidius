@@ -14,7 +14,7 @@ import uuid
 from pathlib import Path
 
 APP_ID = "dev.ptdev.Hyprsidius"
-VERSION = "5.0.0"
+VERSION = "5.1.0"
 CONFIG_VERSION = 3  # bump with a migration in _migrate() whenever the settings format changes
 XDG_CONFIG = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
 RUNTIME = Path(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}")
@@ -585,6 +585,15 @@ def build_lua(cfg, profile=None):
 
     # appearance
     a = cfg["appearance"]
+    bl = cfg.get("blur", {})
+    if bl.get("managed"):
+        out.append("-- Blur")
+        out.append("pcall(hl.config, { decoration = { blur = { "
+                   f"enabled = {'true' if bl.get('enabled', True) else 'false'}, size = {int(bl.get('size', 6))}, "
+                   f"passes = {int(bl.get('passes', 3))} }} }} }})")
+        out.append(f"pcall(hl.config, {{ decoration = {{ blur = {{ brightness = {_num(bl.get('brightness', 0.75))}, "
+                   f"vibrancy = {_num(bl.get('vibrancy', 0))} }} }} }})")
+        out.append("")
     if a["enabled"]:
         out.append("-- Borders and gaps")
         act = a["active"][:2] if a["gradient"] else a["active"][:1]
@@ -1077,3 +1086,82 @@ def run_update():
     """Download and install the latest version in a terminal window (settings are kept)."""
     return run_in_terminal(f"{UPDATE_CMD}; echo; read -r -p 'Done. Reopen Hyprsidius to use the new version. "
                            f"Press Enter to close. ' _")
+
+
+# ---------------------------------------------------------------- idle (lock and screen off, via Noctalia)
+NOCTALIA_DIR = XDG_CONFIG / "noctalia"
+IDLE_FILE = NOCTALIA_DIR / "zzz-hyprsidius.toml"   # merged after config.toml and the theme's zz-noirglass.toml
+NOCTALIA_STATE = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local" / "state") / "noctalia" / "settings.toml"
+
+
+def _toml(path):
+    try:
+        import tomllib
+        with open(path, "rb") as f:
+            return tomllib.load(f)
+    except Exception:
+        return {}
+
+
+def idle_defaults(cfg):
+    """Current lock/screen-off times: Hyprsidius's own, else what Noctalia's files say, else sensible ones."""
+    if cfg.get("idle", {}).get("managed"):
+        return cfg["idle"]
+    merged = {}
+    for f in sorted(NOCTALIA_DIR.glob("*.toml")):
+        if f != IDLE_FILE:
+            idle = _toml(f).get("idle", {})
+            merged.update({k: {**merged.get(k, {}), **v} for k, v in idle.get("behavior", {}).items()})
+            if "pre_action_fade_seconds" in idle:
+                merged["_fade"] = idle["pre_action_fade_seconds"]
+
+    def get(name, action, minutes, on):
+        b = merged.get(name) or next((v for v in merged.values() if isinstance(v, dict) and v.get("action") == action), {})
+        t = b.get("timeout") or minutes * 60
+        return {"enabled": bool(b.get("enabled", on)) and bool(b), "minutes": max(1, round(t / 60))}
+    return {"managed": False, "fade": float(merged.get("_fade", 2.0)),
+            "lock": get("lock", "lock", 10, True), "screen_off": get("screen-off", "screen_off", 15, True),
+            "suspend": get("suspend", "lock_and_suspend", 60, False)}
+
+
+def write_idle(cfg):
+    i = cfg.get("idle", {})
+    if not i.get("managed"):
+        return False
+    def block(name, action, b):
+        return (f"[idle.behavior.{name}]\ntimeout = {int(b['minutes']) * 60}\naction = \"{action}\"\n"
+                f"enabled = {'true' if b['enabled'] else 'false'}\n")
+    text = ("# Written by Hyprsidius (Power page). Changes made here are replaced the next time you save there.\n"
+            "[idle]\n"
+            f"pre_action_fade_seconds = {float(i.get('fade', 2.0)):.1f}\n"
+            'behavior_order = ["lock", "screen-off", "suspend"]\n\n'
+            + block("lock", "lock", i["lock"]) + "\n" + block("screen-off", "screen_off", i["screen_off"]) + "\n"
+            + block("suspend", "lock_and_suspend", i["suspend"]))
+    try:
+        NOCTALIA_DIR.mkdir(parents=True, exist_ok=True)
+        IDLE_FILE.write_text(text)
+        return True
+    except OSError:
+        return False
+
+
+def noctalia_state_overrides():
+    return bool(_toml(NOCTALIA_STATE).get("idle"))
+
+
+def clear_noctalia_state_idle():
+    """Remove [idle...] tables from Noctalia's Settings-window file (a copy is kept first)."""
+    try:
+        text = NOCTALIA_STATE.read_text()
+        shutil.copy2(NOCTALIA_STATE, NOCTALIA_STATE.with_name("settings.toml.pre-hyprsidius"))
+        out, skip = [], False
+        for line in text.splitlines():
+            st = line.strip()
+            if st.startswith("["):
+                skip = st == "[idle]" or st.startswith("[idle.")
+            if not skip:
+                out.append(line)
+        NOCTALIA_STATE.write_text("\n".join(out).rstrip("\n") + "\n")
+        return True
+    except OSError:
+        return False

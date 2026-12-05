@@ -465,6 +465,7 @@ class Window(Adw.ApplicationWindow):
                                     ("themes", "Themes", self.build_themes),
                                     ("appearance", "Borders and gaps", self.build_appearance),
                                     ("monitors", "Monitors", self.build_monitors),
+                                    ("power", "Power", self.build_power),
                                     ("settings", "Settings", self.build_settings)):
             holder = Adw.Bin()
             self.stack.add_titled(holder, key, title)
@@ -979,6 +980,85 @@ class Window(Adw.ApplicationWindow):
             self.commit(cfg, "Borders and gaps applied", rebuild=())
         g.set_header_suffix(button("Save", save, "suggested-action"))
         page.add(g)
+        page.add(self.blur_group())
+        return page
+
+    def blur_group(self):
+        b = {"managed": False, "enabled": True, "size": 6, "passes": 3, "vibrancy": 0.0, "brightness": 0.75,
+             **self.cfg.get("blur", {})}
+        g = Adw.PreferencesGroup(
+            title="Blur",
+            description="Frosted glass behind see-through windows, bars and menus. Applies on Save and "
+                        "overrides the theme's blur.")
+        managed = switch("Manage blur", b["managed"])
+        en = switch("Blur", b["enabled"])
+        size = spin("Blur size", b["size"], 1, 20, 1, subtitle="How far each pass spreads")
+        passes = spin("Passes", b["passes"], 1, 6, 1, subtitle="More passes is smoother but uses more GPU")
+        bright = spin("Brightness", b["brightness"], 0.2, 2.0, 0.05, 2)
+        vib = spin("Colour boost", b["vibrancy"], 0, 1, 0.05, 2, "Vibrancy: makes colours behind the glass richer")
+        g.add(managed)
+        for r in (en, size, passes, bright, vib):
+            g.add(r)
+            managed.bind_property("active", r, "sensitive", GObject.BindingFlags.SYNC_CREATE)
+
+        def save():
+            c = load_config()
+            c["blur"] = {"managed": managed.get_active(), "enabled": en.get_active(),
+                         "size": int(size.get_value()), "passes": int(passes.get_value()),
+                         "brightness": round(bright.get_value(), 2), "vibrancy": round(vib.get_value(), 2)}
+            self.commit(c, "Blur applied", rebuild=())
+        g.set_header_suffix(button("Save", save, "suggested-action"))
+        return g
+
+    # ---- power page
+    def build_power(self):
+        from core import idle_defaults, noctalia_state_overrides, clear_noctalia_state_idle
+        page = Adw.PreferencesPage()
+        d = idle_defaults(self.cfg)
+        g = Adw.PreferencesGroup(
+            title="Lock and screen",
+            description="When to lock and when to turn the screens off after you stop using the computer. "
+                        "Noctalia does the locking; Hyprsidius writes its idle settings. Applies on Save.")
+        lock_on = switch("Lock automatically", d["lock"]["enabled"])
+        lock_min = spin("Lock after", d["lock"]["minutes"], 1, 480, 1, subtitle="Minutes")
+        off_on = switch("Turn screens off automatically", d["screen_off"]["enabled"])
+        off_min = spin("Turn screens off after", d["screen_off"]["minutes"], 1, 480, 1, subtitle="Minutes")
+        sus_on = switch("Sleep automatically", d["suspend"]["enabled"], "Locks first, then suspends")
+        sus_min = spin("Sleep after", d["suspend"]["minutes"], 5, 720, 5, subtitle="Minutes")
+        fade = spin("Fade before acting", d["fade"], 0, 10, 0.5, 1, "Seconds of dimming first; move the mouse to cancel")
+        for r in (lock_on, lock_min, off_on, off_min, sus_on, sus_min, fade):
+            g.add(r)
+        lock_on.bind_property("active", lock_min, "sensitive", GObject.BindingFlags.SYNC_CREATE)
+        off_on.bind_property("active", off_min, "sensitive", GObject.BindingFlags.SYNC_CREATE)
+        sus_on.bind_property("active", sus_min, "sensitive", GObject.BindingFlags.SYNC_CREATE)
+
+        def save():
+            from core import write_idle
+            c = load_config()
+            c["idle"] = {"managed": True, "fade": round(fade.get_value(), 1),
+                         "lock": {"enabled": lock_on.get_active(), "minutes": int(lock_min.get_value())},
+                         "screen_off": {"enabled": off_on.get_active(), "minutes": int(off_min.get_value())},
+                         "suspend": {"enabled": sus_on.get_active(), "minutes": int(sus_min.get_value())}}
+            save_config(c)
+            self.cfg = load_config()
+            ok = write_idle(self.cfg)
+            self.toast("Lock and screen times saved" if ok else "Couldn't write Noctalia's settings")
+            GLib.idle_add(lambda: self.rebuild("power") or False)
+        g.set_header_suffix(button("Save", save, "suggested-action"))
+        page.add(g)
+
+        if noctalia_state_overrides():
+            w = Adw.PreferencesGroup(
+                title="Noctalia's Settings window has its own times",
+                description="Idle times changed in Noctalia's Settings window win over these. Use the button "
+                            "to clear those so the times above apply. A copy of Noctalia's file is kept.")
+
+            def clear():
+                ok = clear_noctalia_state_idle()
+                self.toast("Cleared. The times above apply now." if ok else "Couldn't change Noctalia's file")
+                self.rebuild("power")
+            w.add(button_row(button("Use the times above", clear, "suggested-action")))
+            page.add(w)
         return page
 
     # ---- monitors page
@@ -1286,7 +1366,17 @@ class Window(Adw.ApplicationWindow):
             save_config(c)
             apply_glass()
         self.glass_row.connect("notify::selected", on_glass)
-        for r in (self.svc_row, self.auto_row, self.native_row, self.tray_row, self.tray_style, self.glass_row):
+        self.glass_amt = spin("Glass opacity", self.cfg.get("glass_opacity", 0.55), 0.15, 0.95, 0.05, 2,
+                              "Lower shows more of the blur behind the window")
+
+        def on_amt(*_):
+            c = load_config()
+            c["glass_opacity"] = round(self.glass_amt.get_value(), 2)
+            save_config(c)
+            apply_glass()
+        self.glass_amt.connect("notify::value", on_amt)
+        for r in (self.svc_row, self.auto_row, self.native_row, self.tray_row, self.tray_style, self.glass_row,
+                  self.glass_amt):
             g.add(r)
         page.add(g)
 
@@ -1395,6 +1485,22 @@ def glass_wanted(cfg=None):
     return installed_theme() is not None  # follow the theme: glass when Noir Glass is installed
 
 
+def glass_css(a):
+    """Glass colours at a chosen strength: lower = more see-through, so more of the blur shows."""
+    a = max(0.15, min(0.95, float(a)))
+    c = lambda x: f"rgba(10, 10, 11, {x:.2f})"
+    return (":root {\n"
+            f"  --window-bg-color: {c(a)};\n  --view-bg-color: {c(a * 0.7)};\n"
+            f"  --headerbar-bg-color: {c(a * 0.45)};\n  --headerbar-backdrop-color: {c(a * 0.45)};\n"
+            f"  --sidebar-bg-color: {c(a * 0.45)};\n  --sidebar-backdrop-color: {c(a * 0.45)};\n"
+            f"  --secondary-sidebar-bg-color: {c(a * 0.45)};\n  --card-bg-color: rgba(255, 255, 255, 0.05);\n"
+            f"  --dialog-bg-color: rgba(12, 12, 13, {min(0.95, a + 0.25):.2f});\n"
+            f"  --popover-bg-color: rgba(14, 14, 15, {min(0.95, a + 0.3):.2f});\n}}\n"
+            f"@define-color window_bg_color {c(a)};\n@define-color view_bg_color {c(a * 0.7)};\n"
+            f"@define-color headerbar_bg_color {c(a * 0.45)};\n@define-color sidebar_bg_color {c(a * 0.45)};\n"
+            "stacksidebar, stacksidebar list { background: transparent; }\n")
+
+
 def apply_glass():
     """Turn the see-through (blurred by Hyprland) look on or off, live."""
     disp = Gdk.Display.get_default()
@@ -1404,7 +1510,7 @@ def apply_glass():
     if glass_wanted():
         Adw.StyleManager.get_default().set_color_scheme(Adw.ColorScheme.FORCE_DARK)
         prov = Gtk.CssProvider()
-        prov.load_from_path(str(Path(__file__).resolve().parent / "glass.css"))
+        prov.load_from_string(glass_css(load_config().get("glass_opacity", 0.55)))
         Gtk.StyleContext.add_provider_for_display(disp, prov, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
         _GLASS["provider"] = prov
     else:
