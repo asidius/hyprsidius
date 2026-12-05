@@ -14,7 +14,7 @@ import uuid
 from pathlib import Path
 
 APP_ID = "dev.ptdev.Hyprsidius"
-VERSION = "5.3.0"
+VERSION = "5.4.0"
 CONFIG_VERSION = 3  # bump with a migration in _migrate() whenever the settings format changes
 XDG_CONFIG = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
 RUNTIME = Path(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}")
@@ -175,6 +175,8 @@ def load_config():
     cfg.setdefault("programs", {})
     cfg.setdefault("keybinds", [])
     cfg.setdefault("ws_behaviour", {})
+    cfg.setdefault("app_homes", [])
+    cfg.setdefault("mouse", {"managed": False})
     cfg["workspaces"] = {"managed": False, "map": {}, **cfg.get("workspaces", {})}
     cfg["version"] = max(ver, CONFIG_VERSION)  # never mark settings as older than they are
     return cfg
@@ -585,6 +587,12 @@ def build_lua(cfg, profile=None):
         out.append(f'pcall(hl.on, "hyprland.start", function() hl.exec_cmd({lua_q(command("--place-workspaces", "--login"))}) end)')
         out.append("")
 
+    # mouse and focus
+    from mouse import build as build_mouse
+    mo = build_mouse(cfg["mouse"])
+    if mo:
+        out += ["-- Mouse and focus"] + mo + [""]
+
     # appearance
     a = cfg["appearance"]
     bl = cfg.get("blur", {})
@@ -658,8 +666,8 @@ def build_lua(cfg, profile=None):
             out.append(f"pcall(hl.bind, {lua_q(key.strip())}, hl.dsp.exec_cmd({lua_q(cmd)}))")
 
     # workspace behaviour: float everything, layout, gaps
-    from wsbehave import build as build_ws
-    wsb = build_ws(cfg["ws_behaviour"])
+    from wsbehave import build as build_ws, build_homes
+    wsb = build_ws(cfg["ws_behaviour"]) + build_homes(cfg["app_homes"])
     if wsb:
         out += ["", "-- Workspace behaviour"] + wsb
 

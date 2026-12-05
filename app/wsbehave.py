@@ -49,9 +49,10 @@ def config_float_workspaces():
             text = p.read_text(errors="replace")
         except OSError:
             continue
-        for m in re.finditer(r"window_rule\s*\(\s*\{", text):
-            chunk = text[m.end():m.end() + 500].split("})", 1)[0]
-            ws = re.search(r'workspace\s*=\s*"([^"]+)"', chunk)
+        for m in re.finditer(r"(?:window_rule|\brule)\s*\(\s*\{", text):
+            chunk = _table(text, m.end())
+            mm = re.search(r'match\s*=\s*\{((?:[^{}"]|"(?:[^"\\]|\\.)*")*)\}', chunk)
+            ws = re.search(r'workspace\s*=\s*"([^"]+)"', mm[1]) if mm else None
             if ws and re.search(r"\bfloat\s*=\s*true", chunk):
                 found.add(ws[1].removeprefix("name:"))
         for line in text.splitlines():  # classic syntax
@@ -119,3 +120,120 @@ def set_floating(addr, on):
         dispatch_many([(f"setfloating {t}", f'hl.dsp.window.float({{ action = "toggle", window = "{t}" }})')])
     else:
         dispatch_many([(f"settiled {t}", f'hl.dsp.window.float({{ action = "toggle", window = "{t}" }})')])
+
+
+# ---------------------------------------------------------------- apps assigned to workspaces
+def _pretty(regex):
+    """'^(discord|vesktop)$' -> 'discord, vesktop'."""
+    r = re.sub(r"^\^|\$$", "", regex or "")
+    r = r.strip("()")
+    r = r.replace("\\.", ".").replace("[Ss]", "s")
+    return ", ".join(p for p in r.split("|") if p) or regex
+
+
+def _ws_name(v):
+    v = str(v).strip()
+    silent = v.endswith(" silent")
+    v = v.removesuffix(" silent").strip().removeprefix("name:")
+    return v, silent
+
+
+def _table(text, i):
+    """The body of a Lua table starting just after its '{', with nested tables and quotes respected."""
+    depth, j, q = 1, i, None
+    while j < len(text) and depth:
+        ch = text[j]
+        if q:
+            if ch == "\\":
+                j += 1
+            elif ch == q:
+                q = None
+        elif ch in "\"'":
+            q = ch
+        elif ch == "{":
+            depth += 1
+        elif ch == "}":
+            depth -= 1
+        j += 1
+    return text[i:j - 1]
+
+
+def config_app_homes():
+    """Rules in your Hyprland config and theme that send apps to a workspace (best effort)."""
+    found = []
+    files = [p for p in HYPR_DIR.rglob("*.lua") if p != RULES_FILE]
+    for p in files:
+        try:
+            text = p.read_text(errors="replace")
+        except OSError:
+            continue
+        src = "theme" if "noirglass" in str(p) else "your config"
+        for m in re.finditer(r"(?:window_rule|\brule)\s*\(\s*\{", text):
+            chunk = _table(text, m.end())
+            mm = re.search(r'match\s*=\s*\{((?:[^{}"]|"(?:[^"\\]|\\.)*")*)\}', chunk)
+            if not mm:
+                continue
+            rest = chunk[:mm.start()] + chunk[mm.end():]
+            ws = re.search(r'\bworkspace\s*=\s*"([^"]+)"', rest)
+            if not ws:
+                continue
+            cls = re.search(r'class\s*=\s*"((?:[^"\\]|\\.)*)"', mm[1])
+            title = re.search(r'title\s*=\s*"((?:[^"\\]|\\.)*)"', mm[1])
+            if not cls and not title:
+                continue
+            name, silent = _ws_name(ws[1])
+            found.append({"class": cls[1].replace("\\\\", "\\") if cls else "",
+                          "title": title[1].replace("\\\\", "\\") if title else "",
+                          "workspace": name, "silent": silent, "source": src})
+    return found
+
+
+def home_key(h):
+    return f"{h.get('class', '')}\x00{h.get('title', '')}"
+
+
+def effective_homes(cfg):
+    """All app assignments: from config/theme, with your Hyprsidius changes applied on top."""
+    mine = {home_key(h): h for h in cfg.get("app_homes", [])}
+    out, seen = [], set()
+    for h in config_app_homes():
+        k = home_key(h)
+        if k in seen:
+            continue
+        seen.add(k)
+        if k in mine:
+            m = mine[k]
+            if m.get("removed"):
+                continue
+            h = {**h, "workspace": m["workspace"], "silent": m.get("silent", h["silent"]), "changed": True}
+        out.append(h)
+    for k, m in mine.items():
+        if k not in seen and not m.get("removed"):
+            out.append({**m, "source": "Hyprsidius"})
+    for h in out:
+        h["label"] = _pretty(h["class"]) if h["class"] else f"title {_pretty(h['title'])}"
+        if h["class"] and h["title"]:
+            h["label"] += f" ({_pretty(h['title'])})"
+    return out
+
+
+def class_regex(name):
+    return "^(" + re.escape(name.strip()) + ")$"
+
+
+def build_homes(homes):
+    out = []
+    for h in homes:
+        m = []
+        if h.get("class"):
+            m.append(f"class = {lua_q(h['class'])}")
+        if h.get("title"):
+            m.append(f"title = {lua_q(h['title'])}")
+        if not m:
+            continue
+        ws = "unset" if h.get("removed") else ws_selector(h["workspace"]) + (" silent" if h.get("silent") else "")
+        import hashlib
+        rid = hashlib.md5(home_key(h).encode()).hexdigest()[:8]
+        out.append(f"pcall(hl.window_rule, {{ name = {lua_q(f'hyprsidius-home-{rid}')}, match = {{ {', '.join(m)} }}, "
+                   f"workspace = {lua_q(ws)} }})")
+    return out

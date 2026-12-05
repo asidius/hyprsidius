@@ -466,6 +466,7 @@ class Window(Adw.ApplicationWindow):
                                     ("appearance", "Borders and gaps", self.build_appearance),
                                     ("monitors", "Monitors", self.build_monitors),
                                     ("wsbehave", "Workspaces", self.build_wsbehave),
+                                    ("mouse", "Mouse and focus", self.build_mouse),
                                     ("power", "Power", self.build_power),
                                     ("keybinds", "Keybinds", self.build_keybinds),
                                     ("settings", "Settings", self.build_settings)):
@@ -1015,11 +1016,14 @@ class Window(Adw.ApplicationWindow):
     # ---- workspaces page
     def build_wsbehave(self):
         from core import ws_sort_key
-        from wsbehave import LAYOUTS, current
+        from wsbehave import LAYOUTS, current, effective_homes, home_key, class_regex
         page = Adw.PreferencesPage()
         saved_all = self.cfg["ws_behaviour"]
-        extra = list(saved_all) + list(self.cfg["workspaces"]["map"])
+        homes = effective_homes(self.cfg)
+        extra = list(saved_all) + list(self.cfg["workspaces"]["map"]) + [h["workspace"] for h in homes]
         cur, glob = current(extra)
+        ws_names = sorted(cur, key=ws_sort_key)
+        pending = {}  # app assignment changes, applied on Save
         top = Adw.PreferencesGroup(
             title="Workspace behaviour",
             description="How each workspace treats its windows. Each one starts from what it does now. "
@@ -1039,6 +1043,10 @@ class Window(Adw.ApplicationWindow):
                 v["managed"] = managed
                 wb[ws] = v
             c["ws_behaviour"] = {ws: v for ws, v in wb.items() if v["managed"]}
+            homes_cfg = {home_key(h): h for h in c["app_homes"]}
+            for k, h in pending.items():
+                homes_cfg[k] = h
+            c["app_homes"] = list(homes_cfg.values())
             self.commit(c, "Workspace behaviour applied", rebuild=("wsbehave",))
         top.set_header_suffix(button("Save", save, "suggested-action"))
         page.add(top)
@@ -1073,6 +1081,44 @@ class Window(Adw.ApplicationWindow):
             go = spin("Gaps at screen edges", sv.get("gaps_out", c["gaps_out"]), 0, 100, 1)
             for r in (mode, back, lay, own, gi, go):
                 row.add_row(r)
+            # apps that open on this workspace
+            mine = [h for h in homes if h["workspace"] == ws]
+            for h in mine:
+                hr = combo(esc(h["label"]), [("“gaming”" if w == "gaming" else w) for w in ws_names],
+                           ws_names.index(ws),
+                           esc(f"Opens here · from {h['source']}" + (" · in the background" if h.get("silent") else "")
+                               + (" · changed in Hyprsidius" if h.get("changed") else "")))
+                hr.add_prefix(Gtk.Image.new_from_icon_name("application-x-executable-symbolic"))
+
+                def moved(r, _p, h=h):
+                    k = home_key(h)
+                    pending[k] = {"class": h["class"], "title": h["title"], "silent": h.get("silent", False),
+                                  "workspace": ws_names[r.get_selected()], "removed": False}
+                    self.toast(f"{h['label']} will open on {ws_names[r.get_selected()]}. Press Save to apply.")
+                hr.connect("notify::selected", moved)
+
+                def removed(h=h, hr=hr):
+                    pending[home_key(h)] = {"class": h["class"], "title": h["title"], "workspace": h["workspace"],
+                                            "silent": h.get("silent", False), "removed": True}
+                    hr.set_sensitive(False)
+                    hr.set_subtitle("Removed. Press Save to apply; it will open wherever you start it.")
+                hr.add_suffix(button("", removed, "flat", "user-trash-symbolic", "Stop opening this app here"))
+                row.add_row(hr)
+            add_app = entry("Add an app to open here (class name, see the Windows page)")
+            add_app.set_show_apply_button(True)
+
+            def on_add_app(r, ws=ws):
+                name = r.get_text().strip()
+                if not name:
+                    return
+                h = {"class": class_regex(name), "title": "", "workspace": ws, "silent": True, "removed": False}
+                pending[home_key(h)] = h
+                r.set_text("")
+                self.toast(f"{name} will open on workspace {ws}. Press Save to apply.")
+            add_app.connect("apply", on_add_app)
+            row.add_row(add_app)
+            if mine:
+                row.set_subtitle(row.get_subtitle() + esc(" · apps: " + ", ".join(h["label"] for h in mine)))
             own.bind_property("active", gi, "sensitive", GObject.BindingFlags.SYNC_CREATE)
             own.bind_property("active", go, "sensitive", GObject.BindingFlags.SYNC_CREATE)
             back.set_sensitive(mode.get_selected() == 1)
@@ -1097,6 +1143,51 @@ class Window(Adw.ApplicationWindow):
                 self.rebuild("wsbehave")
         add.connect("apply", on_add)
         g.add(add)
+        page.add(g)
+        return page
+
+    # ---- mouse page
+    def build_mouse(self):
+        from mouse import OPTIONS, current
+        page = Adw.PreferencesPage()
+        m = self.cfg["mouse"]
+        vals = {**current(), **({k: v for k, v in m.items() if k != "managed"} if m.get("managed") else {})}
+        g = Adw.PreferencesGroup(
+            title="Mouse and focus",
+            description=("Your Hyprsidius settings are in use. " if m.get("managed") else
+                         "These are Hyprland's current settings. ") + "Applies on Save.")
+        rows = {}
+        for key, sec, opt, kind, dflt, label, sub, choices in OPTIONS:
+            v = vals.get(key, dflt)
+            if kind == "bool":
+                r = switch(label, v, sub)
+            elif kind == "choice":
+                r = combo(label, choices, int(v) if int(v) < len(choices) else 0, sub)
+            elif kind == "int":
+                r = spin(label, v, choices[0], choices[1], 1, subtitle=sub)
+            else:
+                r = spin(label, v, choices[0], choices[1], 0.05, 2, sub)
+            rows[key] = (r, kind)
+            g.add(r)
+
+        def save():
+            c = load_config()
+            out = {"managed": True}
+            for key, (r, kind) in rows.items():
+                out[key] = (r.get_active() if kind == "bool" else r.get_selected() if kind == "choice"
+                            else int(r.get_value()) if kind == "int" else round(r.get_value(), 2))
+            c["mouse"] = out
+            self.commit(c, "Mouse and focus applied", rebuild=("mouse",))
+
+        def reset():
+            c = load_config()
+            c["mouse"] = {"managed": False}
+            self.commit(c, "Back to your Hyprland config's mouse settings", rebuild=("mouse",))
+        hdr = Gtk.Box(spacing=8)
+        if m.get("managed"):
+            hdr.append(button("Use Hyprland's", reset, tooltip="Stop overriding; your Hyprland config decides"))
+        hdr.append(button("Save", save, "suggested-action"))
+        g.set_header_suffix(hdr)
         page.add(g)
         return page
 
