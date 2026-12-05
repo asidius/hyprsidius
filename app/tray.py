@@ -94,7 +94,7 @@ def run_tray():
 
     bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
     icons_dir = APP_DIR / "icons"
-    st = {"rev": 1, "items": {}, "layout": None, "key": None, "icon": None, "pix": []}
+    st = {"rev": 1, "items": {}, "layout": None, "key": None, "icon": None, "pix": [], "menu_icons": {}}
 
     # ---- menu model
     def set_override(name):
@@ -118,7 +118,16 @@ def run_tray():
         items = {}
         nid = [0]
 
-        def it(label=None, cb=None, check=None, children=None, sep=False):
+        def icon(name):
+            if name not in st["menu_icons"]:
+                f = icons_dir / ("tray/hyprsidius-32.png" if name == "app" else f"menu/{name}.png")
+                try:
+                    st["menu_icons"][name] = f.read_bytes()
+                except OSError:
+                    st["menu_icons"][name] = None
+            return st["menu_icons"][name]
+
+        def it(label=None, cb=None, check=None, children=None, sep=False, ico=None):
             nid[0] += 1
             props = {}
             if sep:
@@ -126,6 +135,9 @@ def run_tray():
             else:
                 props["label"] = GLib.Variant("s", label)
                 props["enabled"] = GLib.Variant("b", True)
+                data = icon(ico) if ico else None
+                if data:
+                    props["icon-data"] = GLib.Variant("ay", data)
             if check is not None:
                 props["toggle-type"] = GLib.Variant("s", "checkmark")
                 props["toggle-state"] = GLib.Variant("i", 1 if check else 0)
@@ -134,25 +146,26 @@ def run_tray():
             items[nid[0]] = {"props": props, "cb": cb, "children": children or []}
             return nid[0]
 
-        scenes = [it(f"Restore “{n}”", lambda n=n: spawn("--scene-restore", n)) for n in sorted(cfg["scenes"])]
+        scenes = [it(f"Restore “{n}”", lambda n=n: spawn("--scene-restore", n), ico="play") for n in sorted(cfg["scenes"])]
         if scenes:
             scenes.append(it(sep=True))
-        scenes.append(it("Save current workspace", lambda: spawn("--scene-save-current")))
+        scenes.append(it("Save current workspace", lambda: spawn("--scene-save-current"), ico="save"))
         profs = [it("Automatic", lambda: set_override(""), check=not cfg["profile_override"])]
         profs += [it(n, lambda n=n: set_override(n), check=cfg["profile_override"] == n) for n in sorted(cfg["profiles"])]
         from core import run_tray_command
-        cmds = [it(c["name"] or c["command"], lambda c=c: run_tray_command(c))
+        cmds = [it(c["name"] or c["command"], lambda c=c: run_tray_command(c),
+                   ico="terminal" if c.get("terminal", True) else "run")
                 for c in cfg.get("tray_commands", []) if c.get("command")]
         if cmds:
             cmds.append(it(sep=True))
-        top = [it("Open Hyprsidius", lambda: spawn()), it(sep=True), *cmds,
-               it("Save focused window layout", lambda: spawn("--save-active")),
-               it("Restore focused window layout", lambda: spawn("--apply-active")),
-               it("Scenes", children=scenes),
-               it(f"Profile: {active_profile(cfg) or 'none'}", children=profs),
+        top = [it("Open Hyprsidius", lambda: spawn(), ico="app"), it(sep=True), *cmds,
+               it("Save focused window layout", lambda: spawn("--save-active"), ico="save"),
+               it("Restore focused window layout", lambda: spawn("--apply-active"), ico="restore"),
+               it("Scenes", children=scenes, ico="scenes"),
+               it(f"Profile: {active_profile(cfg) or 'none'}", children=profs, ico="display"),
                it(sep=True),
                it("Background service", toggle_service, check=bool(pid_alive())),
-               it("Hide tray icon", hide)]
+               it("Hide tray icon", hide, ico="hide")]
         items[0] = {"props": {"children-display": GLib.Variant("s", "submenu")}, "cb": None, "children": top}
         st["items"] = items
 
