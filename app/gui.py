@@ -467,6 +467,7 @@ class Window(Adw.ApplicationWindow):
                                     ("monitors", "Monitors", self.build_monitors),
                                     ("wsbehave", "Workspaces", self.build_wsbehave),
                                     ("mouse", "Mouse and focus", self.build_mouse),
+                                    ("defaults", "Default apps", self.build_defaults),
                                     ("power", "Power", self.build_power),
                                     ("keybinds", "Keybinds", self.build_keybinds),
                                     ("settings", "Settings", self.build_settings)):
@@ -1145,6 +1146,11 @@ class Window(Adw.ApplicationWindow):
         g.add(add)
         page.add(g)
         return page
+
+    # ---- default apps page
+    def build_defaults(self):
+        from defaults_ui import build_page
+        return build_page(self)
 
     # ---- mouse page
     def build_mouse(self):
