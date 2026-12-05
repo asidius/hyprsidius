@@ -110,6 +110,22 @@ def build(wb):
     return out
 
 
+def build_float_sizes(wb):
+    """Default size for windows that open floating on a workspace. Emitted before the app rules, so an
+    app's own size rule still wins over it."""
+    out = []
+    for ws in sorted(wb, key=ws_sort_key):
+        b = wb[ws]
+        if not b.get("float_size"):
+            continue
+        w = max(10, min(100, int(b.get("float_w", 60)))) / 100
+        h = max(10, min(100, int(b.get("float_h", 70)))) / 100
+        out.append(f"pcall(hl.window_rule, {{ name = {lua_q('hyprsidius-ws-' + ws + '-size')}, "
+                   f"match = {{ workspace = {lua_q(ws_selector(ws))} }}, "
+                   f"size = {{ \"monitor_w*{w:g}\", \"monitor_h*{h:g}\" }}, center = true }})")
+    return out
+
+
 def float_workspaces(cfg):
     return {ws for ws, b in cfg.get("ws_behaviour", {}).items() if b.get("managed") and b.get("float")}
 

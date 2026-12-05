@@ -1338,7 +1338,7 @@ class Window(Adw.ApplicationWindow):
             for ws, (vals, base) in editors.items():
                 v = vals()
                 was_float = base["float"]
-                managed = (v["float"] != was_float or v["layout"] != "" or v["custom_gaps"]
+                managed = (v["float"] != was_float or v["layout"] != "" or v["custom_gaps"] or v["float_size"]
                            or (v["float"] and base.get("float_source") == "hyprsidius"))
                 v["tile"] = (not v["float"]) and was_float and base.get("float_source") == "config"
                 v["managed"] = managed
@@ -1387,7 +1387,13 @@ class Window(Adw.ApplicationWindow):
             own = switch("Own gaps", sv.get("custom_gaps", False))
             gi = spin("Gaps between windows", sv.get("gaps_in", c["gaps_in"]), 0, 60, 1)
             go = spin("Gaps at screen edges", sv.get("gaps_out", c["gaps_out"]), 0, 100, 1)
-            for r in (mode, back, lay, own, gi, go):
+            fsz = switch("Default size for floating windows", sv.get("float_size", bool(float_now)),
+                         "Windows with no rule of their own open this size, centred. App rules win.")
+            fw = spin("Width", sv.get("float_w", 60), 10, 100, 5, subtitle="% of the monitor")
+            fh = spin("Height", sv.get("float_h", 70), 10, 100, 5, subtitle="% of the monitor")
+            fsz.bind_property("active", fw, "sensitive", GObject.BindingFlags.SYNC_CREATE)
+            fsz.bind_property("active", fh, "sensitive", GObject.BindingFlags.SYNC_CREATE)
+            for r in (mode, back, fsz, fw, fh, lay, own, gi, go):
                 row.add_row(r)
             # apps that open on this workspace
             mine = [h for h in homes if h["workspace"] == ws]
@@ -1449,8 +1455,10 @@ class Window(Adw.ApplicationWindow):
             back.set_sensitive(mode.get_selected() == 1)
             mode.connect("notify::selected", lambda m, _p, b=back: b.set_sensitive(m.get_selected() == 1))
 
-            def vals(mode=mode, back=back, lay=lay, own=own, gi=gi, go=go):
+            def vals(mode=mode, back=back, lay=lay, own=own, gi=gi, go=go, fsz=fsz, fw=fw, fh=fh):
                 return {"float": mode.get_selected() == 1, "tile_back": back.get_active(),
+                        "float_size": fsz.get_active() and mode.get_selected() == 1,
+                        "float_w": int(fw.get_value()), "float_h": int(fh.get_value()),
                         "layout": layout_opts[lay.get_selected()], "custom_gaps": own.get_active(),
                         "gaps_in": int(gi.get_value()), "gaps_out": int(go.get_value())}
             editors[ws] = (vals, base)

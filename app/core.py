@@ -14,7 +14,7 @@ import uuid
 from pathlib import Path
 
 APP_ID = "dev.ptdev.Hyprsidius"
-VERSION = "5.10.3"
+VERSION = "5.11.0"
 CONFIG_VERSION = 3  # bump with a migration in _migrate() whenever the settings format changes
 XDG_CONFIG = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
 RUNTIME = Path(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}")
@@ -761,6 +761,12 @@ def build_lua(cfg, profile=None):
         out += ["-- Hyprsidius window floats",
                 f"pcall(hl.window_rule, {{ name = \"hyprsidius-self\", match = {{ class = {lua_q('^' + re.escape(APP_ID) + '$')} }}, "
                 'float = true, size = { "monitor_w*0.62", "monitor_h*0.78" }, center = true })', ""]
+
+    # default size for floating windows on a workspace: before the app rules so those still win
+    from wsbehave import build_float_sizes
+    fs = build_float_sizes(cfg["ws_behaviour"])
+    if fs:
+        out += ["-- Default size for floating windows on a workspace"] + fs + [""]
 
     # window rules: reversed so the first rule in the app wins
     out.append("-- Window rules")
