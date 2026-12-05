@@ -14,7 +14,7 @@ import uuid
 from pathlib import Path
 
 APP_ID = "dev.ptdev.Hyprsidius"
-VERSION = "5.8.2"
+VERSION = "5.9.0"
 CONFIG_VERSION = 3  # bump with a migration in _migrate() whenever the settings format changes
 XDG_CONFIG = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
 RUNTIME = Path(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}")
@@ -1171,6 +1171,39 @@ def latest_version(timeout=6):
 def update_available():
     v = latest_version()
     return v if v and _vtuple(v) > _vtuple(VERSION) else None
+
+
+def update_in_place(timeout=60):
+    """Download the latest version and install it without a terminal. Returns (ok, message).
+    ok is None when packages are missing and a terminal is needed for the sudo password."""
+    import tarfile
+    import tempfile
+    import urllib.request
+    try:
+        with tempfile.TemporaryDirectory(prefix="hyprsidius-update-") as tmp:
+            url = f"https://github.com/{REPO}/archive/refs/heads/main.tar.gz"
+            with urllib.request.urlopen(url, timeout=timeout) as r, tarfile.open(fileobj=r, mode="r|gz") as tf:
+                tf.extractall(tmp, filter="data")
+            src = Path(tmp) / "hyprsidius-main"
+            res = subprocess.run(["bash", "./install.sh"], cwd=src, stdin=subprocess.DEVNULL,
+                                 capture_output=True, text=True, timeout=180,
+                                 env={**os.environ, "HYPRSIDIUS_IN_APP": "1"})
+            log = (res.stdout or "") + (res.stderr or "")
+            (CONFIG_DIR / "last-update.log").write_text(log)
+            if res.returncode == 3 and "NEEDS_PACKAGES" in log:
+                return None, "New packages are needed"
+            if res.returncode != 0:
+                return False, (log.strip().splitlines() or ["install failed"])[-1]
+            return True, "Updated"
+    except Exception as e:  # network, disk, timeout
+        return False, str(e)
+
+
+def relaunch():
+    """Start a fresh copy of the app once this one has closed."""
+    subprocess.Popen(["bash", "-c", f"sleep 1; exec {shlex.quote(str(Path.home() / '.local/bin/hyprsidius'))}"],
+                     start_new_session=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                     stderr=subprocess.DEVNULL)
 
 
 def run_update():

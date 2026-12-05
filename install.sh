@@ -6,8 +6,15 @@
 set -e
 cd "$(dirname "$0")"
 
-sudo pacman -S --needed --noconfirm python python-gobject python-cairo gtk4 libadwaita \
-  libnotify xorg-xrandr
+DEPS=(python python-gobject python-cairo gtk4 libadwaita libnotify xorg-xrandr)
+MISSING="$(pacman -T "${DEPS[@]}" 2>/dev/null || true)"
+if [ -n "$MISSING" ]; then
+  if [ -n "$HYPRSIDIUS_IN_APP" ]; then
+    echo "NEEDS_PACKAGES: $MISSING"   # the in-app updater falls back to a terminal for the password
+    exit 3
+  fi
+  sudo pacman -S --needed --noconfirm $MISSING
+fi
 
 APP="$HOME/.local/share/hyprsidius"
 BIN="$HOME/.local/bin/hyprsidius"

@@ -515,7 +515,7 @@ class Window(Adw.ApplicationWindow):
         view = Adw.ToolbarView()
         view.add_top_bar(header)
         self.banner = Adw.Banner(button_label="Update")
-        self.banner.connect("button-clicked", lambda *_: self.do_update())
+        self.banner.connect("button-clicked", lambda *_: self.restart_app() if getattr(self, "_restart_ready", False) else self.do_update())
         view.add_top_bar(self.banner)
         view.set_content(box)
         self.toasts.set_child(view)
@@ -558,16 +558,49 @@ class Window(Adw.ApplicationWindow):
     def _update_result(self, v, quiet):
         if v:
             self.banner.set_title(f"Hyprsidius {v} is available. Your settings are kept when you update.")
+            self.banner.set_button_label("Update")
             self.banner.set_revealed(True)
         elif not quiet:
             self.toast(f"You have the latest version ({VERSION})")
 
     def do_update(self):
-        from core import run_update
-        if not run_update():
-            return self.toast("No terminal found. Install kitty or foot.")
-        self.banner.set_revealed(False)
-        self.toast("Updating in a terminal window")
+        import threading
+        from core import update_in_place
+        if getattr(self, "_updating", False):
+            return
+        self._updating = True
+        self.banner.set_title("Updating Hyprsidius…")
+        self.banner.set_button_label(None)
+        self.banner.set_revealed(True)
+
+        def work():
+            ok, msg = update_in_place()
+            GLib.idle_add(lambda: self._update_done(ok, msg) or False)
+        threading.Thread(target=work, daemon=True).start()
+
+    def _update_done(self, ok, msg):
+        from core import run_update, relaunch, latest_version
+        self._updating = False
+        if ok is None:  # new system packages: needs the sudo password, so use a terminal this once
+            self.banner.set_revealed(False)
+            if not run_update():
+                return self.toast("No terminal found. Install kitty or foot.")
+            return self.toast("This update needs new packages; enter your password in the terminal")
+        if not ok:
+            self.banner.set_title("The update didn't finish. Your current version still works.")
+            self.banner.set_button_label("Try again")
+            return self.toast(f"Update failed: {msg}"[:120])
+        if getattr(self, "_app_dialog", None) is not None:  # don't throw away an open edit
+            self.banner.set_title("Updated. Restart Hyprsidius to use the new version.")
+            self.banner.set_button_label("Restart")
+            self._restart_ready = True
+            return
+        self.restart_app()
+
+    def restart_app(self):
+        from core import relaunch
+        relaunch()
+        self.get_application().quit()
 
     # ---- shared
     def toast(self, msg):
