@@ -109,6 +109,8 @@ def post_install():
     if core.LUA_CONF.exists() and (core.has_rules_include() or core.has_rules_include(old=True)):
         core.set_rules_include(True)  # swaps the old require line for the new one
         core.OLD_RULES_FILE.unlink(missing_ok=True)
+    if core.RULES_FILE.exists():
+        core.sync_rules(cfg)  # rewrite the generated config so fixes in this version take effect now
     time.sleep(0.5)
     if (was_running or core.has_autostart()) and os.environ.get("HYPRLAND_INSTANCE_SIGNATURE"):
         core.start_daemon()  # starts the tray too if it's turned on

@@ -14,7 +14,7 @@ import uuid
 from pathlib import Path
 
 APP_ID = "dev.ptdev.Hyprsidius"
-VERSION = "5.7.0"
+VERSION = "5.7.1"
 CONFIG_VERSION = 3  # bump with a migration in _migrate() whenever the settings format changes
 XDG_CONFIG = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
 RUNTIME = Path(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}")
@@ -611,7 +611,7 @@ def build_lua(cfg, profile=None):
 
     # HDR switching for fullscreen HDR video
     if cfg.get("hdr", {}).get("managed"):
-        out += ["-- HDR", f"pcall(hl.config, {{ misc = {{ cm_auto_hdr = {int(cfg['hdr'].get('auto', 1))} }} }})", ""]
+        out += ["-- HDR", f"pcall(hl.config, {{ render = {{ cm_auto_hdr = {int(cfg['hdr'].get('auto', 1))} }} }})", ""]
 
     # mouse and focus
     from mouse import build as build_mouse

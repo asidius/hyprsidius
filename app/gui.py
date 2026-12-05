@@ -1311,7 +1311,7 @@ class Window(Adw.ApplicationWindow):
     def hdr_group(self):
         from wsbehave import _opt
         h = self.cfg.get("hdr", {})
-        cur = h.get("auto") if h.get("managed") else _opt("misc:cm_auto_hdr")
+        cur = h.get("auto") if h.get("managed") else _opt("render:cm_auto_hdr")
         try:
             cur = int(cur)
         except (TypeError, ValueError):
@@ -1896,7 +1896,10 @@ def glass_css(a):
             f"  --popover-bg-color: rgba(14, 14, 15, {min(0.95, a + 0.3):.2f});\n}}\n"
             f"@define-color window_bg_color {c(a)};\n@define-color view_bg_color {c(a * 0.7)};\n"
             f"@define-color headerbar_bg_color {c(a * 0.45)};\n@define-color sidebar_bg_color {c(a * 0.45)};\n"
-            "stacksidebar, stacksidebar list { background: transparent; }\n")
+            "stacksidebar, stacksidebar list { background: transparent; }\n"
+            # GTK 4.24+ tells the compositor exactly where to blur (ext-background-effect). Without a
+            # backdrop blur in the CSS it reports "nowhere", and Hyprland then skips blur for the window.
+            "window.background, window.dialog, popover > contents { backdrop-filter: blur(20px); }\n")
 
 
 def apply_glass():
