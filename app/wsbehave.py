@@ -200,7 +200,8 @@ def config_app_homes():
             name, silent = _ws_name(ws[1])
             found.append({"class": cls[1].replace("\\\\", "\\") if cls else "",
                           "title": title[1].replace("\\\\", "\\") if title else "",
-                          "workspace": name, "silent": silent, "source": src})
+                          "workspace": name, "silent": silent, "source": src,
+                          "mode": "float" if re.search(r"\bfloat\s*=\s*true", rest) else ("tile" if re.search(r"\btile\s*=\s*true", rest) else "")})
     return found
 
 
@@ -310,3 +311,41 @@ def build_homes(homes):
         out.append(f"pcall(hl.window_rule, {{ name = {lua_q(f'hyprsidius-home-{rid}')}, match = {{ {', '.join(m)} }}, "
                    f"workspace = {lua_q(ws)} }})")
     return out
+
+
+def build_home_states(cfg, rules):
+    """Windows read their rules once, while still on the workspace you are looking at, then an app home moves
+    them. So an app homed on a tiled workspace but opened from a floating one used to open floating (and
+    huge). This sets the open state from the workspace the app is going to. Skipped when the app has its
+    own float/tile setting."""
+    floats = float_workspaces(cfg) | set(config_float_workspaces())
+    if not floats:
+        return []
+    fsel = {ws_selector(w) for w in floats}
+    own = [r["class"] for r in rules if r.get("enabled") and r.get("class") and (r.get("mode") or str(r.get("workspace", "")).strip())]
+    out = []
+    for h in effective_homes(cfg):
+        if h.get("removed") or h.get("mode") or not h.get("workspace"):
+            continue
+        if h.get("class") and any(_safe_search(h["class"], c) for c in own):
+            continue
+        m = []
+        if h.get("class"):
+            m.append(f"class = {lua_q(h['class'])}")
+        if h.get("title"):
+            m.append(f"title = {lua_q(h['title'])}")
+        if not m:
+            continue
+        state = "float" if ws_selector(h["workspace"]) in fsel else "tile"
+        import hashlib
+        rid = hashlib.md5(home_key(h).encode()).hexdigest()[:8]
+        out.append(f"pcall(hl.window_rule, {{ name = {lua_q(f'hyprsidius-homestate-{rid}')}, match = {{ {', '.join(m)} }}, "
+                   f"{state} = true }})")
+    return out
+
+
+def _safe_search(pattern, text):
+    try:
+        return re.search(pattern, text) is not None
+    except re.error:
+        return False
