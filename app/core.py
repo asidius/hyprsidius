@@ -14,7 +14,7 @@ import uuid
 from pathlib import Path
 
 APP_ID = "dev.ptdev.Hyprsidius"
-VERSION = "5.1.0"
+VERSION = "5.2.0"
 CONFIG_VERSION = 3  # bump with a migration in _migrate() whenever the settings format changes
 XDG_CONFIG = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
 RUNTIME = Path(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}")
@@ -173,6 +173,7 @@ def load_config():
     cfg["binds"] = {**BIND_DEFAULTS, **cfg.get("binds", {})}
     cfg.setdefault("tray", False)
     cfg.setdefault("programs", {})
+    cfg.setdefault("keybinds", [])
     cfg["workspaces"] = {"managed": False, "map": {}, **cfg.get("workspaces", {})}
     cfg["version"] = max(ver, CONFIG_VERSION)  # never mark settings as older than they are
     return cfg
@@ -652,7 +653,14 @@ def build_lua(cfg, profile=None):
     if binds:
         out.append("-- Shortcuts")
         for key, cmd in binds:
+            out.append(f"pcall(hl.unbind, {lua_q(key.strip())})")
             out.append(f"pcall(hl.bind, {lua_q(key.strip())}, hl.dsp.exec_cmd({lua_q(cmd)}))")
+
+    # your keybind changes: loaded last and each key freed first, so they beat every default
+    from keybinds import build as build_keybinds
+    kb = build_keybinds(cfg["keybinds"])
+    if kb:
+        out += ["", "-- Keybinds"] + kb
 
     # apps that should start with Hyprland
     starts = [a["autostart"] for a in APPS if a.get("autostart")
@@ -1165,3 +1173,61 @@ def clear_noctalia_state_idle():
         return True
     except OSError:
         return False
+
+
+# ---------------------------------------------------------------- tray icon styles
+TRAY_STYLES = [
+    ("outline-light", "App icon, line style, light (for dark bars)"),
+    ("outline-dark", "App icon, line style, dark (for light bars)"),
+    ("mono-light", "App icon, line style, all white"),
+    ("mono-dark", "App icon, line style, all black"),
+    ("colour", "App icon, full colour"),
+    ("h-light", "Bold H, light"),
+    ("h-dark", "Bold H, dark"),
+]
+_OLD_TRAY = {"light": "outline-light", "dark": "outline-dark"}  # older settings
+
+
+def tray_style(value):
+    value = _OLD_TRAY.get(value, value)
+    return value if value in dict(TRAY_STYLES) else "outline-light"
+
+
+def tray_icon(value):
+    st = tray_style(value)
+    return "hyprsidius" if st == "colour" else f"hyprsidius-tray-{st}"
+
+
+# ---------------------------------------------------------------- Noctalia config fixes
+def fix_noctalia_legacy():
+    """Rewrite settings Noctalia has renamed, in its config files (a copy of each changed file is kept).
+    [widget.workspaces] display = "none"|"id"|"name"  ->  show_labels + label_source."""
+    changed = []
+    for f in sorted(NOCTALIA_DIR.glob("*.toml")):
+        try:
+            lines = f.read_text().splitlines()
+        except OSError:
+            continue
+        out, section, hit = [], "", False
+        for line in lines:
+            st = line.strip()
+            if st.startswith("[") and st.endswith("]"):
+                section = st.strip("[]").strip()
+            m = re.match(r'^(\s*)display\s*=\s*"(none|id|name)"\s*(#.*)?$', line)
+            if section == "widget.workspaces" and m:
+                ind, val = m[1], m[2]
+                if val == "none":
+                    out.append(f"{ind}show_labels = false")
+                else:
+                    out += [f'{ind}label_source = "{val}"', f"{ind}show_labels = true"]
+                hit = True
+                continue
+            out.append(line)
+        if hit:
+            try:
+                shutil.copy2(f, f.with_name(f.name + ".pre-hyprsidius"))
+                f.write_text("\n".join(out) + "\n")
+                changed.append(f.name)
+            except OSError:
+                pass
+    return changed

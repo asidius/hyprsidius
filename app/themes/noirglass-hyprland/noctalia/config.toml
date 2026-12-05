@@ -111,7 +111,8 @@ glyph = "noctalia"
 # workspaces: plain faint numbers, the active one a bit brighter
 [widget.workspaces]
 style = "minimal"
-display = "id"
+label_source = "id"
+show_labels = true
 focused_color = "#a8a8ae"
 occupied_color = "#5c5c62"
 empty_color = "#3e3e43"

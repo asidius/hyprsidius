@@ -23,8 +23,8 @@ def run_tray():
 
     from core import APP_DIR
     def icon_name(cfg):
-        return {"dark": "hyprsidius-tray-dark", "colour": "hyprsidius"}.get(cfg.get("tray_style"),
-                                                                           "hyprsidius-tray-light")
+        from core import tray_icon
+        return tray_icon(cfg.get("tray_style"))
     ind = AI.Indicator.new_with_path("hyprsidius", icon_name(load_config()),
                                      AI.IndicatorCategory.APPLICATION_STATUS, str(APP_DIR / "icons"))
     ind.set_title("Hyprsidius")

@@ -1,0 +1,223 @@
+"""Keybinds page and edit dialog."""
+
+import copy
+
+from gi.repository import Adw, GLib, Gtk
+
+from core import load_config
+from keybinds import conflicts, current_binds, lua_action, new_entry, norm, same
+
+esc = GLib.markup_escape_text
+
+KINDS_EXISTING = [("original", "Keep what it does, use new keys"), ("command", "Run a command instead"),
+                  ("off", "Turn this keybind off")]
+KINDS_NEW = [("command", "Run a command")]
+
+
+def _btn(label, cb, style=None, icon=None, tooltip=None):
+    b = Gtk.Button(valign=Gtk.Align.CENTER)
+    if icon:
+        b.set_icon_name(icon)
+    else:
+        b.set_label(label)
+    if style:
+        b.add_css_class(style)
+    if tooltip:
+        b.set_tooltip_text(tooltip)
+    b.connect("clicked", lambda *_: cb())
+    return b
+
+
+class BindDialog(Adw.Dialog):
+    """Change one keybind. Shows a warning when the keys are already used, with ways to fix it."""
+
+    def __init__(self, win, entry, bind=None):
+        super().__init__(title="Keybind", content_width=560, content_height=560)
+        self.win, self.bind = win, bind
+        self.e = copy.deepcopy(entry)
+        self.extra_off = []  # other binds to turn off when saving
+        self.binds = current_binds()
+        cfg = load_config()
+        self.entries = cfg["keybinds"]
+
+        view = Adw.ToolbarView()
+        hb = Adw.HeaderBar(show_end_title_buttons=False, show_start_title_buttons=False)
+        hb.pack_start(_btn("Cancel", self.close))
+        hb.pack_end(_btn("Save", self.save, "suggested-action"))
+        view.add_top_bar(hb)
+        page = Adw.PreferencesPage()
+        view.set_content(page)
+        self.set_child(view)
+
+        g = Adw.PreferencesGroup()
+        if self.e["replaces"]:
+            what = (bind or {}).get("desc") or self.e["label"] or "Hyprland keybind"
+            g.set_title(esc(what))
+            g.set_description(esc(f"Currently {norm(self.e['replaces'])}"))
+        else:
+            g.set_title("New keybind")
+        self.keys = Adw.EntryRow(title="Keys, for example SUPER + SHIFT + T")
+        self.keys.set_text(self.e["keys"] or self.e["replaces"])
+        self.keys.add_suffix(_btn("", lambda: win.record_into(self.keys), "flat", "input-keyboard-symbolic",
+                                  "Record: click, then press the keys"))
+        self.keys.connect("changed", lambda *_: self.check())
+        g.add(self.keys)
+
+        movable = bool(self.e["replaces"]) and lua_action(self.e["dispatcher"], self.e["arg"]) is not None
+        self.kinds = [k for k in (KINDS_EXISTING if self.e["replaces"] else KINDS_NEW)
+                      if k[0] != "original" or movable]
+        self.kind = Adw.ComboRow(title="What it does", model=Gtk.StringList.new([l for _, l in self.kinds]))
+        keys_kind = [k for k, _ in self.kinds]
+        self.kind.set_selected(keys_kind.index(self.e["kind"]) if self.e["kind"] in keys_kind else 0)
+        self.kind.connect("notify::selected", lambda *_: self.check())
+        g.add(self.kind)
+        if self.e["replaces"] and not movable:
+            note = Adw.ActionRow(title="This action can't be moved to other keys",
+                                 subtitle="Hyprsidius can turn it off or replace it with a command.")
+            g.add(note)
+        self.cmd = Adw.EntryRow(title="Command to run, for example kitty")
+        self.cmd.set_text(self.e["command"])
+        g.add(self.cmd)
+        page.add(g)
+
+        self.warn = Adw.PreferencesGroup(title="These keys are already used")
+        self.warn_rows = []
+        page.add(self.warn)
+        self.check()
+
+    def current_kind(self):
+        return self.kinds[self.kind.get_selected()][0]
+
+    def check(self):
+        kind = self.current_kind()
+        self.cmd.set_visible(kind == "command")
+        self.keys.set_sensitive(kind != "off")
+        for r in self.warn_rows:
+            self.warn.remove(r)
+        self.warn_rows = []
+        combo = self.keys.get_text().strip()
+        found = []
+        if kind != "off" and combo:
+            found = [f for f in conflicts(combo, self.binds, self.entries, ignore_combo=self.e["replaces"],
+                                          ignore_id=self.e["id"])
+                     if not any(same(f["combo"], o) for o in self.extra_off)]
+        self.warn.set_visible(bool(found))
+        if found:
+            self.warn.set_description("Saving makes yours win and the other stops working, unless you move it.")
+        for f in found:
+            row = Adw.ActionRow(title=esc(norm(f["combo"])), subtitle=esc(f["desc"]))
+            row.add_prefix(Gtk.Image.new_from_icon_name("dialog-warning-symbolic"))
+            row.add_suffix(_btn("Turn it off", lambda f=f: self.turn_off(f)))
+            row.add_suffix(_btn("Change that one", lambda f=f: self.edit_other(f)))
+            self.warn.add(row)
+            self.warn_rows.append(row)
+
+    def turn_off(self, f):
+        self.extra_off.append(f["combo"])
+        self.check()
+
+    def edit_other(self, f):
+        """Save nothing here; open the other keybind so it can get new keys first."""
+        self.close()
+        if f.get("entry"):
+            BindDialog(self.win, f["entry"]).present(self.win)
+        else:
+            b = f["bind"]
+            BindDialog(self.win, new_entry(replaces=b["combo"], keys=b["combo"], kind="original",
+                                           dispatcher=b["dispatcher"], arg=b["arg"], label=b["desc"]),
+                       b).present(self.win)
+
+    def save(self):
+        kind = self.current_kind()
+        combo = norm(self.keys.get_text().strip())
+        if kind != "off" and not combo:
+            return self.win.toast("Enter the keys first")
+        if kind == "command" and not self.cmd.get_text().strip():
+            return self.win.toast("Enter a command to run")
+        self.e.update(kind=kind, keys=combo if kind != "off" else "", command=self.cmd.get_text().strip())
+        if not self.e["label"]:
+            self.e["label"] = self.e["command"] if kind == "command" else ""
+        cfg = load_config()
+        entries = [x for x in cfg["keybinds"] if x["id"] != self.e["id"]]
+        # an unchanged original with its own action needs no entry
+        if not (kind == "original" and self.e["replaces"] and same(self.e["replaces"], combo)):
+            entries.append(self.e)
+        for c in self.extra_off:
+            mine = next((x for x in entries if x is not self.e and x["kind"] != "off" and x["keys"]
+                         and same(x["keys"], c)), None)
+            if mine:
+                entries.remove(mine)
+            else:
+                b = next((b for b in self.binds if same(b["combo"], c)), {})
+                entries.append(new_entry(replaces=norm(c), kind="off", label=b.get("desc", "")))
+        cfg["keybinds"] = entries
+        self.win.commit(cfg, "Keybinds applied", rebuild=("keybinds",))
+        self.close()
+
+
+def build_page(win):
+    page = Adw.PreferencesPage()
+    cfg = win.cfg
+    entries = cfg["keybinds"]
+    binds = current_binds()
+
+    g = Adw.PreferencesGroup(
+        title="Your changes",
+        description="Yours always win: Hyprsidius loads last and frees each key before binding it.")
+    g.set_header_suffix(_btn("Add keybind", lambda: BindDialog(win, new_entry()).present(win), "suggested-action"))
+    if not entries:
+        g.add(Adw.ActionRow(title="No changes yet", subtitle="Pick any keybind below to change it, or add a new one."))
+    for e in entries:
+        if e["kind"] == "off":
+            title, sub = f"{e['replaces']}  (off)", e["label"] or "Turned off"
+        elif e["replaces"] and not same(e["replaces"], e["keys"]):
+            title, sub = e["keys"], f"{e['label'] or e['command']} · moved from {e['replaces']}"
+        else:
+            title, sub = e["keys"], e["label"] or e["command"]
+        row = Adw.ActionRow(title=esc(title), subtitle=esc(sub))
+        row.add_suffix(_btn("", lambda e=e: BindDialog(win, e).present(win), "flat", "document-edit-symbolic", "Edit"))
+
+        def undo(e=e):
+            c = load_config()
+            c["keybinds"] = [x for x in c["keybinds"] if x["id"] != e["id"]]
+            win.commit(c, "Change removed. The original keybind is back.", rebuild=("keybinds",))
+        row.add_suffix(_btn("", undo, "flat", "edit-undo-symbolic", "Undo this change"))
+        g.add(row)
+    page.add(g)
+
+    allg = Adw.PreferencesGroup(title="All keybinds",
+                                description="Everything Hyprland has bound right now, from your config, the "
+                                            "theme and CachyOS. Click one to change it.")
+    search = Gtk.SearchEntry(placeholder_text="Search keys or actions", hexpand=True)
+    sg = Adw.PreferencesGroup()
+    sg.add(search)
+    rows = []
+    if not binds:
+        allg.add(Adw.ActionRow(title="Couldn't read Hyprland's keybinds"))
+    for b in sorted(binds, key=lambda b: (b["submap"], norm(b["combo"]))):
+        title = norm(b["combo"]) + (f"  ({b['submap']} submap)" if b["submap"] else "")
+        row = Adw.ActionRow(title=esc(title), subtitle=esc(b["desc"]), activatable=True)
+        row.add_suffix(Gtk.Image.new_from_icon_name("go-next-symbolic"))
+        mine = next((e for e in entries if e["kind"] != "off" and e["keys"] and same(e["keys"], b["combo"])), None)
+        if mine:
+            row.add_prefix(Gtk.Image.new_from_icon_name("starred-symbolic"))
+
+        def open_bind(_r, b=b, mine=mine):
+            if mine:
+                BindDialog(win, mine).present(win)
+            else:
+                BindDialog(win, new_entry(replaces=b["combo"], keys=b["combo"], kind="original",
+                                          dispatcher=b["dispatcher"], arg=b["arg"], label=b["desc"]),
+                           b).present(win)
+        row.connect("activated", open_bind)
+        rows.append((row, (title + " " + b["desc"]).lower()))
+        allg.add(row)
+
+    def filt(*_):
+        q = search.get_text().lower().strip()
+        for row, text in rows:
+            row.set_visible(not q or all(w in text for w in q.split()))
+    search.connect("search-changed", filt)
+    page.add(sg)
+    page.add(allg)
+    return page

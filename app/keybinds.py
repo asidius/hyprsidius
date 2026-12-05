@@ -1,0 +1,158 @@
+"""Keybinds: read Hyprland's current binds, compare key combos, and turn your changes into Lua."""
+
+import uuid
+
+from core import hypr_json, lua_q
+
+MOD_BITS = [(64, "SUPER"), (4, "CTRL"), (8, "ALT"), (1, "SHIFT"), (2, "CAPS"), (16, "MOD2"), (32, "MOD3"),
+            (128, "MOD5")]
+ORDER = [m for _, m in MOD_BITS]
+ALIASES = {"CONTROL": "CTRL", "WIN": "SUPER", "LOGO": "SUPER", "MOD4": "SUPER", "META": "SUPER",
+           "MOD1": "ALT", "SUPER_L": "SUPER", "SUPER_R": "SUPER"}
+
+NAMES = {
+    "exec": "Run", "killactive": "Close window", "forcekillactive": "Kill window",
+    "togglefloating": "Float or tile window", "setfloating": "Float window", "fullscreen": "Fullscreen",
+    "pseudo": "Pseudotile", "pin": "Pin window", "workspace": "Go to workspace",
+    "movetoworkspace": "Move window to workspace", "movetoworkspacesilent": "Send window to workspace",
+    "movefocus": "Focus", "movewindow": "Move window", "togglespecialworkspace": "Toggle special workspace",
+    "layoutmsg": "Layout", "exit": "Exit Hyprland", "resizeactive": "Resize window", "togglesplit": "Toggle split",
+    "cyclenext": "Next window", "focusmonitor": "Focus monitor", "global": "Shortcut", "submap": "Submap",
+}
+DIRS = {"l": "left", "r": "right", "u": "up", "d": "down", "left": "left", "right": "right", "up": "up",
+        "down": "down"}
+
+
+def norm(combo):
+    """'super+shift+q' -> 'SUPER + SHIFT + Q' (stable order, so combos can be compared)."""
+    parts = [p.strip() for p in str(combo).replace(",", "+").split("+") if p.strip()]
+    mods, key = set(), ""
+    for p in parts:
+        u = ALIASES.get(p.upper(), p.upper())
+        if u in ORDER:
+            mods.add(u)
+        else:
+            key = p.upper() if len(p) == 1 else p
+    return " + ".join([m for m in ORDER if m in mods] + ([key] if key else []))
+
+
+def same(a, b):
+    return norm(a).lower() == norm(b).lower()
+
+
+def from_hypr(b):
+    mods = [name for bit, name in MOD_BITS if int(b.get("modmask", 0)) & bit]
+    key = b.get("key") or (f"code:{b['keycode']}" if b.get("keycode") else "")
+    return norm(" + ".join(mods + [key]))
+
+
+def describe(dispatcher, arg):
+    d = str(dispatcher or "")
+    name = NAMES.get(d, d.replace("hl.dsp.", "").replace("_", " ") or "Hyprland action")
+    arg = str(arg or "").strip()
+    return f"{name}: {arg}" if arg else name
+
+
+def current_binds():
+    """Hyprland's binds right now (yours included, once applied)."""
+    out = []
+    for b in hypr_json("binds") or []:
+        if not isinstance(b, dict):
+            continue
+        combo = from_hypr(b)
+        if not combo:
+            continue
+        out.append({"combo": combo, "dispatcher": b.get("dispatcher", ""), "arg": b.get("arg", ""),
+                    "desc": b.get("description") or describe(b.get("dispatcher"), b.get("arg")),
+                    "submap": b.get("submap", "") or "", "mouse": bool(b.get("mouse"))})
+    return out
+
+
+def lua_action(dispatcher, arg):
+    """A Lua dispatcher for a bind's action, or None if Hyprsidius can't rebuild it."""
+    d = str(dispatcher or "").strip()
+    a = str(arg or "").strip()
+    if d.startswith("hl.dsp."):
+        return d if d.endswith(")") else None
+    if d == "exec" and a:
+        return f"hl.dsp.exec_cmd({lua_q(a)})"
+    simple = {"killactive": "hl.dsp.window.close()", "forcekillactive": "hl.dsp.window.kill()",
+              "togglefloating": 'hl.dsp.window.float({ action = "toggle" })',
+              "pseudo": "hl.dsp.window.pseudo()", "pin": "hl.dsp.window.pin()",
+              "togglesplit": 'hl.dsp.layout("togglesplit")'}
+    if d in simple:
+        return simple[d]
+    if d == "fullscreen":
+        return f"hl.dsp.window.fullscreen({{ mode = {int(a)} }})" if a.isdigit() else "hl.dsp.window.fullscreen()"
+    if d == "workspace" and a:
+        return f"hl.dsp.focus({{ workspace = {lua_q(a)} }})"
+    if d in ("movetoworkspace", "movetoworkspacesilent") and a:
+        return f"hl.dsp.window.move({{ workspace = {lua_q(a)} }})"
+    if d == "movefocus" and a.lower() in DIRS:
+        return f"hl.dsp.focus({{ direction = {lua_q(DIRS[a.lower()])} }})"
+    if d == "movewindow" and a.lower() in DIRS:
+        return f"hl.dsp.window.move({{ direction = {lua_q(DIRS[a.lower()])} }})"
+    if d == "togglespecialworkspace":
+        return f"hl.dsp.workspace.toggle_special({lua_q(a or 'special')})"
+    if d == "layoutmsg" and a:
+        return f"hl.dsp.layout({lua_q(a)})"
+    return None
+
+
+def new_entry(**kw):
+    e = {"id": uuid.uuid4().hex[:8], "keys": "", "replaces": "", "kind": "command", "command": "",
+         "dispatcher": "", "arg": "", "label": ""}
+    e.update(kw)
+    return e
+
+
+def entry_action(e):
+    if e["kind"] == "command" and e["command"].strip():
+        return f"hl.dsp.exec_cmd({lua_q(e['command'].strip())})"
+    if e["kind"] == "original":
+        return lua_action(e["dispatcher"], e["arg"])
+    return None
+
+
+def conflicts(combo, binds, entries, ignore_combo="", ignore_id=""):
+    """Binds and your changes already using this combo (main keymap only)."""
+    found = []
+    moved_away = {norm(e["replaces"]).lower() for e in entries if e["replaces"] and e["id"] != ignore_id}
+    for b in binds:
+        if b["submap"] or not same(b["combo"], combo):
+            continue
+        if ignore_combo and same(b["combo"], ignore_combo):
+            continue
+        if norm(b["combo"]).lower() in moved_away and not any(
+                same(e["keys"], combo) for e in entries if e["id"] != ignore_id and e["kind"] != "off"):
+            continue  # that original was moved or turned off by one of your changes
+        found.append({"combo": b["combo"], "desc": b["desc"], "bind": b})
+    for e in entries:
+        if e["id"] != ignore_id and e["kind"] != "off" and e["keys"] and same(e["keys"], combo):
+            if not any(same(f["combo"], combo) and f["desc"] == (e["label"] or e["command"]) for f in found):
+                found.append({"combo": e["keys"], "desc": e["label"] or e["command"] or "your keybind", "entry": e})
+    return found
+
+
+def build(entries):
+    """Lua for your keybind changes. All keys involved are freed first, then yours are bound,
+    so yours always win over defaults and one change can't undo another."""
+    frees, binds = [], []
+    for e in entries:
+        keys = norm(e["keys"]) if e["keys"] else ""
+        if e["replaces"] and (e["kind"] == "off" or not same(e["replaces"], keys)):
+            frees.append(norm(e["replaces"]))
+        if e["kind"] == "off" or not keys:
+            continue
+        act = entry_action(e)
+        if not act:
+            continue
+        frees.append(keys)
+        opts = ", { mouse = true }" if "mouse:" in keys.lower() else ""
+        binds.append(f"pcall(hl.bind, {lua_q(keys)}, {act}{opts})")
+    seen, out = set(), []
+    for k in frees:
+        if k.lower() not in seen:
+            seen.add(k.lower())
+            out.append(f"pcall(hl.unbind, {lua_q(k)})")
+    return out + binds

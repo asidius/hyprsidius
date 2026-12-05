@@ -51,6 +51,7 @@ def main(argv):
         import core
         if core.LUA_CONF.exists() and core.has_rules_include():
             core.set_rules_include(True)  # keep Hyprsidius last so its borders and rules still win
+        core.fix_noctalia_legacy()
         return print("Hyprsidius settings re-applied on top of the theme")
     import actions
     if cmd == "--save-active":
@@ -99,6 +100,9 @@ def post_install():
     elif had_tray:
         core.start_tray()
     fix_theme_gtk4()
+    fixed = core.fix_noctalia_legacy()
+    if fixed:
+        print("Updated old Noctalia settings in:", ", ".join(fixed))
     print("Hyprsidius", core.VERSION, "installed")
 
 

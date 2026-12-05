@@ -466,6 +466,7 @@ class Window(Adw.ApplicationWindow):
                                     ("appearance", "Borders and gaps", self.build_appearance),
                                     ("monitors", "Monitors", self.build_monitors),
                                     ("power", "Power", self.build_power),
+                                    ("keybinds", "Keybinds", self.build_keybinds),
                                     ("settings", "Settings", self.build_settings)):
             holder = Adw.Bin()
             self.stack.add_titled(holder, key, title)
@@ -1010,6 +1011,11 @@ class Window(Adw.ApplicationWindow):
         g.set_header_suffix(button("Save", save, "suggested-action"))
         return g
 
+    # ---- keybinds page
+    def build_keybinds(self):
+        from keybinds_ui import build_page
+        return build_page(self)
+
     # ---- power page
     def build_power(self):
         from core import idle_defaults, noctalia_state_overrides, clear_noctalia_state_idle
@@ -1342,15 +1348,29 @@ class Window(Adw.ApplicationWindow):
         self.tray_row = switch("Tray icon", bool(self.cfg["tray"]))
         self.tray_ok = None
         self.tray_row.connect("notify::active", self.on_tray)
-        styles = ["light", "dark", "colour"]
-        self.tray_style = combo("Tray icon style", ["Light, for dark bars", "Dark, for light bars", "Full colour"],
-                                styles.index(self.cfg.get("tray_style", "light"))
-                                if self.cfg.get("tray_style", "light") in styles else 0)
+        from core import TRAY_STYLES, tray_style, tray_icon
+        styles = [k for k, _ in TRAY_STYLES]
+        self.tray_style = combo("Tray icon style", [l for _, l in TRAY_STYLES],
+                                styles.index(tray_style(self.cfg.get("tray_style"))))
+        icons_dir = Path(__file__).resolve().parent / "icons"
+        preview = Gtk.Image(pixel_size=24, halign=Gtk.Align.CENTER, valign=Gtk.Align.CENTER, hexpand=True)
+        prev_box = Gtk.Box(css_classes=["card"], valign=Gtk.Align.CENTER, halign=Gtk.Align.END, hexpand=False)
+        prev_box.set_size_request(40, 36)
+        prev_box.append(preview)
+
+        def show_preview():
+            st = styles[self.tray_style.get_selected()]
+            preview.set_from_file(str(icons_dir / f"{tray_icon(st)}.svg"))
+            dark = st.endswith("dark")
+            prev_box.set_css_classes(["card"] + (["tray-preview-light"] if dark else ["tray-preview-dark"]))
+        show_preview()
+        self.tray_style.add_suffix(prev_box)
 
         def on_style(*_):
             c = load_config()
             c["tray_style"] = styles[self.tray_style.get_selected()]
             save_config(c)  # the tray picks this up within a couple of seconds
+            show_preview()
         self.tray_style.connect("notify::selected", on_style)
         self.tray_row.bind_property("active", self.tray_style, "sensitive", GObject.BindingFlags.SYNC_CREATE)
         gmodes = ["theme", "on", "off"]
@@ -1530,6 +1550,11 @@ def run_gui():
         icons = Path(__file__).resolve().parent / "icons"
         Gtk.IconTheme.get_for_display(Gdk.Display.get_default()).add_search_path(str(icons))
         Gtk.Window.set_default_icon_name("hyprsidius")
+        base = Gtk.CssProvider()
+        base.load_from_string(".tray-preview-dark { background: #1e1f22; } "
+                              ".tray-preview-light { background: #e9e9e9; }")
+        Gtk.StyleContext.add_provider_for_display(Gdk.Display.get_default(), base,
+                                                  Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
         apply_glass()
     app.connect("startup", setup)
     app.connect("activate", lambda a: (a.props.active_window or Window(a)).present())
