@@ -86,8 +86,12 @@ def lua_action(dispatcher, arg):
         return f"hl.dsp.window.fullscreen({{ mode = {int(a)} }})" if a.isdigit() else "hl.dsp.window.fullscreen()"
     if d == "workspace" and a:
         return f"hl.dsp.focus({{ workspace = {lua_q(a)} }})"
-    if d in ("movetoworkspace", "movetoworkspacesilent") and a:
-        return f"hl.dsp.window.move({{ workspace = {lua_q(a)} }})"
+    if d == "movetoworkspacesilent" and a:
+        return f"hl.dsp.window.move({{ workspace = {lua_q(a)}, follow = false }})"
+    if d == "movetoworkspace" and a:
+        # move quietly, then go there: a plain follow-move pulls a workspace shown on the other monitor over, swapping them
+        return (f"function() hl.dispatch(hl.dsp.window.move({{ workspace = {lua_q(a)}, follow = false }})); "
+                f"return hl.dsp.focus({{ workspace = {lua_q(a)} }}) end")
     if d == "movefocus" and a.lower() in DIRS:
         return f"hl.dsp.focus({{ direction = {lua_q(DIRS[a.lower()])} }})"
     if d == "movewindow" and a.lower() in DIRS:

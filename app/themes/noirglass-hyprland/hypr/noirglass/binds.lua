@@ -23,11 +23,16 @@ B(M .. " + mouse:272", function() return hl.dsp.window.drag() end, { mouse = tru
 B(M .. " + mouse_up",   function() return hl.dsp.focus({ workspace = "m-1" }) end)
 B(M .. " + mouse_down", function() return hl.dsp.focus({ workspace = "m+1" }) end)
 
--- Super+1..5 moves the active window there and follows it (your binds); Super+Shift+1..5 only switches.
+-- Super+1..0 moves the active window there and follows it (your binds); Super+Shift+1..0 only switches.
 -- Super+G / Super+Shift+G: the gaming workspace.
-for slot, ws in ipairs(NG.workspace_ids or { 1, 2, 3, 4, 5 }) do
+for slot = 1, 10 do
+  local ws = slot
   local code = "code:" .. tostring(slot + 9)
-  B(M .. " + " .. code,           function() return hl.dsp.window.move({ workspace = ws }) end)
+  -- quiet move, then go there: a plain follow-move swaps with a workspace showing on the other monitor
+  B(M .. " + " .. code,           function()
+    hl.dispatch(hl.dsp.window.move({ workspace = ws, follow = false }))
+    return hl.dsp.focus({ workspace = ws })
+  end)
   B(M .. " + SHIFT + " .. code,   function() return hl.dsp.focus({ workspace = ws }) end)
 end
 B(M .. " + G",         function() return hl.dsp.focus({ workspace = "name:gaming" }) end)
