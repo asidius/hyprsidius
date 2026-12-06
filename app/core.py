@@ -14,7 +14,7 @@ import uuid
 from pathlib import Path
 
 APP_ID = "dev.ptdev.Hyprsidius"
-VERSION = "5.11.17"
+VERSION = "5.11.18"
 CONFIG_VERSION = 3  # bump with a migration in _migrate() whenever the settings format changes
 XDG_CONFIG = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
 RUNTIME = Path(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}")
@@ -936,6 +936,35 @@ def _jsonc_block(text, start):
     return -1
 
 
+def sync_steam_scale(cfg=None):
+    """Steam starts with whatever scale your login session had (Omarchy: GDK_SCALE=2). A launcher entry of our own
+    sets the scale for Steam itself, so it is right however Steam is started from the menu."""
+    cfg = cfg or load_config()
+    a = cfg.get("app_scale") or {}
+    mine = Path.home() / ".local/share/applications/steam.desktop"
+    marker = "# hyprsidius-app-scale"
+    try:
+        if not a.get("managed"):
+            if mine.exists() and marker in mine.read_text():
+                mine.unlink()
+            return
+        src = next((p for p in (Path("/usr/share/applications/steam.desktop"),
+                                Path("/usr/local/share/applications/steam.desktop")) if p.exists()), None)
+        if not src:
+            return
+        v = int(a.get("value", 1))
+        env = f"env GDK_SCALE={v} STEAM_FORCE_DESKTOPUI_SCALING={v}.0"
+        out = []
+        for line in src.read_text().splitlines():
+            if line.startswith("Exec="):
+                line = "Exec=" + env + " " + line[5:]
+            out.append(line)
+        mine.parent.mkdir(parents=True, exist_ok=True)
+        mine.write_text("\n".join(out) + f"\n{marker}\n")
+    except OSError:
+        pass
+
+
 def sync_waybar_workspaces(cfg=None, reload=True):
     """Waybar (Omarchy's bar) lists persistent workspaces on every monitor unless told which monitor each one
     belongs to. Write your workspace placement into its hyprland/workspaces module. True if it changed."""
@@ -1023,6 +1052,7 @@ def sync_rules(cfg, ensure_include=False):
     write_rules(cfg)
     reload_hyprland()
     sync_waybar_workspaces(cfg)
+    sync_steam_scale(cfg)
     return added
 
 
