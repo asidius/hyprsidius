@@ -14,7 +14,7 @@ import uuid
 from pathlib import Path
 
 APP_ID = "dev.ptdev.Hyprsidius"
-VERSION = "5.11.10"
+VERSION = "5.11.11"
 CONFIG_VERSION = 3  # bump with a migration in _migrate() whenever the settings format changes
 XDG_CONFIG = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
 RUNTIME = Path(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}")
@@ -555,13 +555,19 @@ def _rgba(v):
 
 # ---------------------------------------------------------------- wallpaper palette
 def current_wallpaper(cfg=None):
-    """The image to take colours from: your chosen one, else Noctalia's current wallpaper."""
+    """The image to take colours from: your chosen one, else Omarchy's or Noctalia's current wallpaper."""
     cfg = cfg or load_config()
     pick = os.path.expanduser(cfg.get("appearance", {}).get("palette_image") or "")
     if pick and os.path.isfile(pick):
         return pick
     prim = cfg.get("primary_monitor") or ""
     path = ""
+    if is_omarchy():  # Omarchy keeps the active wallpaper as a link; it can be a video, which has no colours to read
+        for link in (Path.home() / ".local/state/omarchy/current/background",
+                     XDG_CONFIG / "omarchy/current/background"):
+            real = os.path.realpath(link)
+            if os.path.isfile(real) and real.lower().endswith((".png", ".jpg", ".jpeg", ".webp", ".bmp", ".gif", ".avif")):
+                return real
     files = sorted(NOCTALIA_DIR.glob("*.toml")) if NOCTALIA_DIR.exists() else []
     files.sort(key=lambda f: (f.name != "config.toml", f.name))
     for f in files + [NOCTALIA_STATE]:  # later files win, and your Settings-window changes come last
