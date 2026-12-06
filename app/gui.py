@@ -1692,7 +1692,9 @@ class Window(Adw.ApplicationWindow):
         mons = hypr_json("monitors all")
         if not mons:
             g = Adw.PreferencesGroup()
-            g.add(Adw.ActionRow(title="No monitors found"))
+            from core import _ipc
+            raw = " ".join((_ipc("j/monitors all") or "").split())[:300] or "no reply from Hyprland"
+            g.add(Adw.ActionRow(title="No monitors found", subtitle=esc("Hyprland said: " + raw)))
             page.add(g)
             return page
         top = Adw.PreferencesGroup(
