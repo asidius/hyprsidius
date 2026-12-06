@@ -716,7 +716,18 @@ class Window(Adw.ApplicationWindow):
     # ---- key recording for shortcut fields
     def record_into(self, row):
         self._recording = row
+        self._grab_keys(True)  # ask Hyprland to leave its own binds alone while keys are being recorded
         self.toast("Press the key combination now")
+
+    def _grab_keys(self, on):
+        try:
+            surf = self.get_surface()
+            if on:
+                surf.inhibit_system_shortcuts(None)
+            else:
+                surf.restore_system_shortcuts()
+        except Exception:
+            pass
 
     def on_key(self, ctrl, keyval, keycode, state):
         if not self._recording:
@@ -726,12 +737,14 @@ class Window(Adw.ApplicationWindow):
             return True
         if name == "Escape":
             self._recording = None
+            self._grab_keys(False)
             self.toast("Cancelled")
             return True
         mods = [label for mask, label in MOD_MASKS if state & mask]
         key = name.upper() if len(name) == 1 else name
         self._recording.set_text(" + ".join([*mods, key]))
         self._recording = None
+        self._grab_keys(False)
         return True
 
     def shortcut_row(self, title, value):
