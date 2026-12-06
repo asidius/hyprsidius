@@ -14,7 +14,7 @@ import uuid
 from pathlib import Path
 
 APP_ID = "dev.ptdev.Hyprsidius"
-VERSION = "5.12.5"
+VERSION = "5.12.6"
 CONFIG_VERSION = 3  # bump with a migration in _migrate() whenever the settings format changes
 XDG_CONFIG = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
 RUNTIME = Path(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}")
@@ -1354,7 +1354,7 @@ APPS += SIMPLE_APPS
 
 MANGOHUD_DIR = XDG_CONFIG / "MangoHud"
 MANGOHUD_CONF = MANGOHUD_DIR / "MangoHud.conf"
-MANGOHUD_DEFAULT = """fps_limit_method=late
+_MANGOHUD_HEAD = """fps_limit_method=late
 fps_limit=180
 fps
 frametime
@@ -1362,14 +1362,49 @@ cpu_stats
 cpu_temp
 gpu_stats
 gpu_temp
-pci_dev=0000:03:00.0
-
+"""
+_MANGOHUD_TAIL = """
 position=top-center
 legacy_layout=true
 round_corners=6
 background_alpha=0.4
 font_size=14
 """
+
+
+def discrete_gpu_address(root="/sys/class/drm"):
+    """PCI address (like 0000:03:00.0) of the discrete GPU, or None. NVIDIA wins; otherwise the card with the
+    most video memory, and a lone card only counts when it has 3 GiB or more (integrated ones don't)."""
+    cards = []
+    try:
+        for d in sorted(Path(root).glob("card[0-9]*")):
+            dev = d / "device"
+            try:
+                if not (dev / "class").read_text().startswith("0x03"):
+                    continue
+                vendor = (dev / "vendor").read_text().strip()
+            except OSError:
+                continue
+            try:
+                vram = int((dev / "mem_info_vram_total").read_text())
+            except (OSError, ValueError):
+                vram = 0
+            cards.append((vendor == "0x10de", vram, dev.resolve().name))
+    except OSError:
+        return None
+    if not cards:
+        return None
+    cards.sort(reverse=True)
+    nvidia, vram, addr = cards[0]
+    if len(cards) == 1 and not nvidia and vram < 3 * 1024 ** 3:
+        return None
+    return addr
+
+
+def mangohud_conf_text():
+    """The overlay layout, plus pci_dev pointing at this machine's discrete GPU when there is one."""
+    addr = discrete_gpu_address()
+    return _MANGOHUD_HEAD + (f"pci_dev={addr}\n" if addr else "") + _MANGOHUD_TAIL
 
 
 def write_mangohud_conf():
@@ -1379,12 +1414,13 @@ def write_mangohud_conf():
         MANGOHUD_DIR.mkdir(parents=True, exist_ok=True)
         note = ""
         if MANGOHUD_CONF.exists():
-            if MANGOHUD_CONF.read_text() == MANGOHUD_DEFAULT:
+            text = mangohud_conf_text()
+            if MANGOHUD_CONF.read_text() == text:
                 return True, "MangoHud config is already in place"
             bak = MANGOHUD_CONF.with_name(f"MangoHud.conf.hyprsidius-{time.strftime('%Y%m%d-%H%M%S')}.bak")
             shutil.copy2(MANGOHUD_CONF, bak)
             note = f" (old one saved as {bak.name})"
-        MANGOHUD_CONF.write_text(MANGOHUD_DEFAULT)
+        MANGOHUD_CONF.write_text(text)
         return True, "MangoHud config created" + note
     except OSError as e:
         return False, f"Couldn't write the MangoHud config: {e}"

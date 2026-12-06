@@ -1090,19 +1090,19 @@ class Window(Adw.ApplicationWindow):
         mg = Adw.PreferencesGroup(title="MangoHud settings",
                                   description="Creates ~/.config/MangoHud/MangoHud.conf with your overlay layout: "
                                               "FPS and frametime, CPU and GPU load and temperature, top centre, "
-                                              "180 FPS limit.")
+                                              "180 FPS limit. It targets your discrete GPU.")
         mrow = Adw.ActionRow(title="MangoHud.conf")
         mbtn = button("Create config", lambda: make(), "suggested-action")
 
         def mstate():
-            from core import MANGOHUD_DEFAULT
+            from core import mangohud_conf_text
             if not MANGOHUD_CONF.exists():
                 mrow.set_subtitle("Not found in ~/.config/MangoHud yet")
                 mbtn.set_label("Create config")
                 mbtn.set_sensitive(True)
                 return
             try:
-                same = MANGOHUD_CONF.read_text() == MANGOHUD_DEFAULT
+                same = MANGOHUD_CONF.read_text() == mangohud_conf_text()
             except OSError:
                 same = False
             if same:
