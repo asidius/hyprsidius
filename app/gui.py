@@ -1,6 +1,8 @@
 """Hyprsidius settings app (GTK4 + libadwaita)."""
 
 import copy
+import os
+import sys
 import re
 from pathlib import Path
 
@@ -594,6 +596,18 @@ class Window(Adw.ApplicationWindow):
         view.set_content(box)
         self.toasts.set_child(view)
         self.set_content(self.toasts)
+
+        def on_error(kind, val, tb, _old=sys.excepthook):
+            import traceback
+            try:
+                txt = "".join(traceback.format_exception(kind, val, tb))
+                (Path(os.environ.get("XDG_RUNTIME_DIR", "/tmp")) / "hyprsidius-error.log").write_text(txt)
+                GLib.idle_add(lambda: (self.toast(f"Something failed: {val}. Details in $XDG_RUNTIME_DIR/hyprsidius-error.log"),
+                                       False)[1])
+            except Exception:
+                pass
+            _old(kind, val, tb)
+        sys.excepthook = on_error
 
         self.pages = {}
         for key, title, builder in (("windows", "Windows", self.build_windows),
