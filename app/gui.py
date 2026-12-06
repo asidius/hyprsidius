@@ -602,6 +602,7 @@ class Window(Adw.ApplicationWindow):
                                     ("monitors", "Monitors", self.build_monitors_all),
                                     ("look", "Look", self.build_look),
                                     ("apps", "Apps", self.build_apps_all),
+                                    ("gaming", "Gaming", self.build_gaming),
                                     ("keybinds", "Keybinds", self.build_keybinds),
                                     ("mouse", "Mouse and focus", self.build_mouse),
                                     ("power", "Power", self.build_power),
@@ -1026,9 +1027,54 @@ class Window(Adw.ApplicationWindow):
         self.install_sel = install_sel
         g.set_header_suffix(install_sel)
         for a in APPS:
-            if a.get("simple"):
+            if a.get("simple") and not a.get("gaming"):
                 g.add(self.simple_app_row(a))
         page.add(g)
+        return page
+
+    def build_gaming(self):
+        from core import GAMING_APPS, gpu_vendor, multilib_enabled
+        page = Adw.PreferencesPage()
+        gpu = gpu_vendor()
+        g = Adw.PreferencesGroup(
+            title="Gaming packages",
+            description="Tick what you want and install it with one password prompt. Official repos first; "
+                        "the AUR only for what the repos don't have. Detected graphics card: "
+                        + {"nvidia": "NVIDIA", "amd": "AMD", "intel": "Intel"}.get(gpu, "not detected"))
+        picks = {}
+        btn = button("Install selected", lambda: None, "suggested-action")
+        btn.set_sensitive(False)
+        g.set_header_suffix(btn)
+
+        def changed(*_):
+            n = sum(1 for c in picks.values() if c.get_active())
+            btn.set_label(f"Install selected ({n})" if n else "Install selected")
+            btn.set_sensitive(n > 0)
+
+        def install():
+            from core import apps_job
+            chosen = [a for a in GAMING_APPS if a["id"] in picks and picks[a["id"]].get_active()]
+            if not chosen:
+                return
+            if not multilib_enabled():
+                return self.toast("Enable [multilib] in /etc/pacman.conf first, then run: sudo pacman -Syu")
+            term = apps_job(chosen, "install")
+            if not term:
+                return self.toast("No terminal found. Install kitty or foot.")
+            self._job = True
+            self.toast(f"Installing {len(chosen)} package group{'s' if len(chosen) > 1 else ''} in {term}")
+        btn.connect("clicked", lambda *_: install())
+        for a in GAMING_APPS:
+            g.add(self.simple_app_row(a, picks, changed))
+        page.add(g)
+        if not multilib_enabled():
+            w = Adw.PreferencesGroup()
+            row = Adw.ActionRow(title="The multilib repository is off",
+                                subtitle="Steam and 32-bit libraries come from it. Uncomment [multilib] and its "
+                                         "Include line in /etc/pacman.conf, then run sudo pacman -Syu.")
+            row.add_prefix(Gtk.Image.new_from_icon_name("dialog-warning-symbolic"))
+            w.add(row)
+            page.add(w)
         return page
 
     def _picks_changed(self, *_):
@@ -1046,7 +1092,9 @@ class Window(Adw.ApplicationWindow):
         self._job = True
         self.toast(f"Installing {len(apps)} app{'s' if len(apps) > 1 else ''} in {term}")
 
-    def simple_app_row(self, a):
+    def simple_app_row(self, a, picks=None, changed=None):
+        picks = self.app_picks if picks is None else picks
+        changed = changed or self._picks_changed
         st = app_status(a)
         row = Adw.ActionRow(title=esc(a["name"]))
         theme = Gtk.IconTheme.get_for_display(Gdk.Display.get_default())
@@ -1074,8 +1122,8 @@ class Window(Adw.ApplicationWindow):
             where = "official repos" if app_source(a) == "repo" else "AUR"
             row.set_subtitle(esc(f"{a['summary']} · {a['pkg']} from the {where}"))
             pick = Gtk.CheckButton(valign=Gtk.Align.CENTER, tooltip_text="Add to Install selected")
-            pick.connect("toggled", self._picks_changed)
-            self.app_picks[a["id"]] = pick
+            pick.connect("toggled", changed)
+            picks[a["id"]] = pick
             row.add_prefix(pick)
             row.set_activatable_widget(pick)
             row.add_suffix(button("Install", lambda: go("install")))

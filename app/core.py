@@ -14,7 +14,7 @@ import uuid
 from pathlib import Path
 
 APP_ID = "dev.ptdev.Hyprsidius"
-VERSION = "5.11.21"
+VERSION = "5.11.22"
 CONFIG_VERSION = 3  # bump with a migration in _migrate() whenever the settings format changes
 XDG_CONFIG = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
 RUNTIME = Path(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}")
@@ -1307,6 +1307,70 @@ SIMPLE_APPS = [
 for _a in SIMPLE_APPS:
     _a["simple"] = True
 APPS += SIMPLE_APPS
+
+
+def gpu_vendor():
+    """'nvidia', 'amd', 'intel' or None, from lspci."""
+    try:
+        out = subprocess.run(["lspci"], capture_output=True, text=True, timeout=5).stdout.lower()
+    except Exception:
+        return None
+    gpus = [l for l in out.splitlines() if "vga" in l or "3d controller" in l or "display controller" in l]
+    for key, words in (("nvidia", ("nvidia",)), ("amd", ("amd", "ati ", "radeon")), ("intel", ("intel",))):
+        if any(w in l for l in gpus for w in words):
+            return key
+    return None
+
+
+def multilib_enabled():
+    try:
+        return any(l.strip() == "[multilib]" for l in Path("/etc/pacman.conf").read_text().splitlines())
+    except OSError:
+        return False
+
+
+def _gaming_apps():
+    apps = [
+        {"id": "g-steam", "name": "Steam", "pkg": "steam", "summary": "Game store and launcher (needs multilib)",
+         "bins": ["steam"], "flatpaks": ["com.valvesoftware.Steam"], "icons": ["steam"]},
+        {"id": "g-vulkan32", "name": "32-bit Vulkan loader", "pkg": "lib32-vulkan-icd-loader",
+         "extra_pkgs": ["vulkan-icd-loader"], "summary": "Vulkan for 32-bit games. Steam and Proton need it",
+         "icons": ["applications-games"]},
+        {"id": "g-gamemode", "name": "GameMode", "pkg": "gamemode", "extra_pkgs": ["lib32-gamemode"],
+         "summary": "Switches the CPU to performance mode while a game runs. "
+                    "Launch option: gamemoderun %command%", "bins": ["gamemoderun"], "icons": ["applications-games"]},
+        {"id": "g-mangohud", "name": "MangoHud", "pkg": "mangohud", "extra_pkgs": ["lib32-mangohud"],
+         "summary": "FPS and temperature overlay. Launch option: mangohud %command%", "bins": ["mangohud"],
+         "icons": ["applications-games"]},
+        {"id": "g-goverlay", "name": "GOverlay", "pkg": "goverlay", "summary": "Settings app for MangoHud",
+         "bins": ["goverlay"], "icons": ["goverlay", "applications-games"]},
+        {"id": "g-gamescope", "name": "Gamescope", "pkg": "gamescope",
+         "summary": "Game compositor: fixes resolution, scaling and frame limits per game",
+         "bins": ["gamescope"], "icons": ["applications-games"]},
+        {"id": "g-lutris", "name": "Lutris", "pkg": "lutris", "summary": "Games from other stores, emulators and Wine",
+         "bins": ["lutris"], "flatpaks": ["net.lutris.Lutris"], "icons": ["lutris", "applications-games"]},
+        {"id": "g-heroic", "name": "Heroic", "pkg": "heroic-games-launcher-bin",
+         "alts": ["heroic-games-launcher"], "summary": "Epic, GOG and Amazon games launcher",
+         "bins": ["heroic"], "flatpaks": ["com.heroicgameslauncher.hgl"], "icons": ["heroic", "applications-games"]},
+        {"id": "g-protonup", "name": "ProtonUp-Qt", "pkg": "protonup-qt-bin", "alts": ["protonup-qt"],
+         "summary": "Install and update GE-Proton and other Proton builds", "bins": ["protonup-qt"],
+         "flatpaks": ["net.davidotek.pupgui2"], "icons": ["net.davidotek.pupgui2", "applications-games"]},
+    ]
+    gpu = gpu_vendor()
+    drv = {"nvidia": ("nvidia-utils", ["lib32-nvidia-utils"], "NVIDIA Vulkan and OpenGL libraries"),
+           "amd": ("vulkan-radeon", ["lib32-vulkan-radeon", "lib32-mesa"], "AMD Vulkan driver (RADV)"),
+           "intel": ("vulkan-intel", ["lib32-vulkan-intel", "lib32-mesa"], "Intel Vulkan driver")}.get(gpu)
+    if drv:
+        apps.insert(1, {"id": "g-gpu", "name": f"{gpu.upper() if gpu != 'nvidia' else 'NVIDIA'} graphics libraries "
+                                              "(64 and 32-bit)", "pkg": drv[0], "extra_pkgs": drv[1],
+                        "summary": drv[2] + ". Needed for games to use your GPU", "icons": ["video-display"]})
+    for a in apps:
+        a["simple"] = True
+        a["gaming"] = True
+    return apps
+
+
+GAMING_APPS = _gaming_apps()
 
 _PKG_CACHE = {"t": 0, "pkgs": {}, "flatpaks": set()}
 
