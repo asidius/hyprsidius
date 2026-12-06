@@ -284,9 +284,17 @@ def starship_apply_preset(name):
     p = starship_config_path()
     starship_backup()
     p.parent.mkdir(parents=True, exist_ok=True)
+    keep = None
+    if p.exists():  # starship won't overwrite a file; the copy made above is the backup, so move this one aside
+        keep = p.with_name(p.name + ".hyprsidius-tmp")
+        p.replace(keep)
     r = subprocess.run(["starship", "preset", name, "-o", str(p)], capture_output=True, text=True, timeout=10)
-    if r.returncode != 0:
+    if r.returncode != 0 or not p.exists():
+        if keep:
+            keep.replace(p)  # put your file back
         return False, (r.stderr.strip().splitlines() or ["starship failed"])[-1]
+    if keep:
+        keep.unlink(missing_ok=True)
     return True, f"Starship now uses {name}"
 
 
