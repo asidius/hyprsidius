@@ -14,7 +14,7 @@ import uuid
 from pathlib import Path
 
 APP_ID = "dev.ptdev.Hyprsidius"
-VERSION = "5.11.12"
+VERSION = "5.11.13"
 CONFIG_VERSION = 3  # bump with a migration in _migrate() whenever the settings format changes
 XDG_CONFIG = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
 RUNTIME = Path(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}")
@@ -183,7 +183,7 @@ def load_config():
     cfg.setdefault("ws_behaviour", {})
     cfg.setdefault("app_homes", [])
     cfg.setdefault("mouse", {"managed": False})
-    cfg["workspaces"] = {"managed": False, "map": {}, **cfg.get("workspaces", {})}
+    cfg["workspaces"] = {"managed": False, "map": {}, "lock": False, **cfg.get("workspaces", {})}
     cfg["version"] = max(ver, CONFIG_VERSION)  # never mark settings as older than they are
     return cfg
 
@@ -1416,7 +1416,7 @@ def place_workspaces(cfg=None, login=False):
     dispatch_many(pairs)
 
 
-def tidy_workspaces(cfg=None):
+def tidy_workspaces(cfg=None, back=None):
     """Windows that landed on a workspace you didn't assign (Hyprland makes one per monitor at startup, e.g. 11)
     go to that monitor's own workspace, and the monitor shows it again. Returns how many windows moved."""
     cfg = cfg or load_config()
@@ -1444,7 +1444,8 @@ def tidy_workspaces(cfg=None):
             moved += 1
     for m in hypr_json("monitors") or []:
         if (m.get("activeWorkspace") or {}).get("id") in stray_ids and m.get("name") in homes:
-            sel = ws_selector(homes[m["name"]])
+            # go back to where you were if that workspace belongs to this monitor, else this monitor's own
+            sel = ws_selector(back if back and ws["map"].get(back) == m["name"] else homes[m["name"]])
             pairs.append((f"focusworkspaceoncurrentmonitor {sel}", f"hl.dsp.focus({{ workspace = {lua_q(sel)} }})"))
     if pairs:
         dispatch_many(pairs)

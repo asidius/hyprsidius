@@ -1787,6 +1787,11 @@ class Window(Adw.ApplicationWindow):
                         "existing workspaces move over as soon as you press Save above.")
         managed = switch("Manage workspace placement", w["managed"])
         g.add(managed)
+        lock = switch("Only allow these workspaces", w.get("lock", False),
+                      "Blocks any other workspace (like 11, or 6 to 10 from key presses). Windows that land on one are "
+                      "sent to their monitor's own workspace at once. Needs the background service.")
+        managed.bind_property("active", lock, "sensitive", GObject.BindingFlags.SYNC_CREATE)
+        g.add(lock)
         all_ws = sorted(set(DEFAULT_WORKSPACES) | set(w["map"]), key=ws_sort_key)
         rows = {}
         prim = self.cfg.get("primary_monitor") or (names[0] if names else "")
@@ -1808,7 +1813,7 @@ class Window(Adw.ApplicationWindow):
             self.toast("Primary gets 1 and gaming, the other monitor gets 2 to 5. Press Save to apply.")
         b = button("Noir Glass layout", noir, tooltip="1 and gaming on the primary monitor, 2 to 5 on the other")
         g.add(button_row(b))
-        self.ws_values = lambda: {"workspaces": {"managed": managed.get_active(),
+        self.ws_values = lambda: {"workspaces": {"managed": managed.get_active(), "lock": lock.get_active(),
                                                  "map": {ws: names[r.get_selected()] for ws, r in rows.items()}
                                                  if names else {}}}
         return g

@@ -163,6 +163,18 @@ def run_daemon():
                 log(f"wallpaper watcher: {e}")
     threading.Thread(target=watch_wallpaper, daemon=True).start()
 
+    def lock_workspace(name):
+        """'Only allow my workspaces' is on: something opened a workspace that isn't assigned. Send its windows
+        and your view back at once; Hyprland removes the empty workspace itself."""
+        from core import tidy_workspaces
+        for delay in (0.15, 0.6):  # again shortly after, for windows that arrive a moment later
+            time.sleep(delay)
+            try:
+                n = tidy_workspaces(cfg(), back=state.get("last_ws"))
+                log(f"workspace lock: '{name}' is not one of yours; moved {n} window(s) back")
+            except Exception as e:
+                log(f"workspace lock: {e}")
+
     def watch_include():
         """Hyprsidius must load last. If an update of your setup rewrote hyprland.lua, put it back."""
         from core import guard_include
@@ -192,6 +204,17 @@ def run_daemon():
                     on_monitor_change()
                     continue
                 parts = data.split(",")
+                if ev == "workspacev2":
+                    if parts[-1] in (cfg().get("workspaces", {}).get("map") or {}):
+                        state["last_ws"] = parts[-1]
+                    continue
+                if ev == "createworkspacev2":
+                    w = cfg().get("workspaces", {})
+                    name = parts[-1]
+                    if (w.get("managed") and w.get("lock") and name not in (w.get("map") or {})
+                            and not name.startswith("special")):
+                        threading.Thread(target=lock_workspace, args=(name,), daemon=True).start()
+                    continue
                 if ev == "openwindow":
                     opened = True
                 elif ev == "movewindowv2":
