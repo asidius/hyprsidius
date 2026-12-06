@@ -14,7 +14,7 @@ import uuid
 from pathlib import Path
 
 APP_ID = "dev.ptdev.Hyprsidius"
-VERSION = "5.12.6"
+VERSION = "5.12.7"
 CONFIG_VERSION = 3  # bump with a migration in _migrate() whenever the settings format changes
 XDG_CONFIG = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
 RUNTIME = Path(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}")
@@ -867,10 +867,10 @@ def build_lua(cfg, profile=None):
     # games outside Steam (Fortnite and other Epic/Heroic/Lutris games run through Proton) to the gaming
     # workspace, like Steam games. Before app homes so your own assignments still win.
     if "gaming" in (cfg["workspaces"].get("map") or {}) or (HYPR_DIR / "noirglass").exists():
-        g = lua_q(r"(?i)^(fortnite.*|.*-win64-shipping\.exe)$")
+        g = lua_q(r"(?i)^(fortnite.*|steam_app_.*|gamescope.*|.*-win64-shipping\.exe)$")
         out += ["", "-- The gaming workspace is never the start workspace and only shows while a game is on it",
                 'pcall(hl.workspace_rule, { workspace = "name:gaming", persistent = false, default = false })',
-                "", "-- Games outside Steam (Fortnite, Proton games) go to the gaming workspace",
+                "", "-- Steam games (steam_app_*, their launchers) and Proton games go to the gaming workspace",
                 f'pcall(hl.window_rule, {{ name = "hyprsidius-games", match = {{ class = {g} }}, '
                 f'workspace = "name:gaming", content = "game" }})',
                 f'pcall(hl.window_rule, {{ name = "hyprsidius-games-title", match = {{ title = "^Fortnite$" }}, '
