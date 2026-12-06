@@ -39,8 +39,8 @@ def main(argv):
             time.sleep(1)  # let monitors and the bar settle
         core.place_workspaces(login="--login" in args)
         if "--login" in args:  # apps started at login can land on a stray workspace; sweep for a while
-            for _ in range(12):
-                time.sleep(5)
+            for _ in range(60):
+                time.sleep(1)
                 core.tidy_workspaces()
         return
     if cmd == "--x11-primary":

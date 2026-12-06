@@ -192,7 +192,7 @@ def run_daemon():
         """Belt and braces: every few seconds, send anything on an unassigned workspace home."""
         from core import tidy_workspaces
         while True:
-            time.sleep(4)
+            time.sleep(1)
             try:
                 w = cfg().get("workspaces", {})
                 if w.get("managed") and w.get("block", True):
