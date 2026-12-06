@@ -93,7 +93,8 @@ def ff_current_logo():
     src, kind = logo.get("source", ""), logo.get("type", "auto")
     if kind == "builtin" or (not Path(str(src)).suffix and "/" not in str(src)):
         return f"Built in: {src}" if src else "Default (your distro's logo)"
-    return f"{kind}: {Path(str(src)).name}"
+    name = Path(str(src)).name
+    return f"Image: {name}" if Path(name).suffix.lower() in IMAGE_EXT else f"Text file: {name}"
 
 
 def _backup(path):
@@ -339,6 +340,13 @@ def starship_in_shell():
     return found
 
 
+def starship_missing_shells():
+    """Installed shells that don't start Starship, fish first. [(shell, rc file)]"""
+    have_init = set(starship_in_shell())
+    shells = [sh for sh in ("fish", "bash", "zsh") if sh == "bash" or have(sh)]
+    return [(sh, SHELL_LINES[sh][0]) for sh in shells if sh not in have_init]
+
+
 def user_shell():
     import os
     name = Path(os.environ.get("SHELL", "")).name
@@ -468,15 +476,18 @@ def starship_preview(name):
             r = subprocess.run(["starship", "preset", name, "-o", str(conf)], capture_output=True, timeout=8)
             if r.returncode != 0:
                 return ""
-            (Path(d) / "project").mkdir()
-            (Path(d) / "project" / "main.py").write_text("")
-            env = {**os.environ, "STARSHIP_CONFIG": str(conf), "STARSHIP_CACHE": d, "NO_COLOR": ""}
-            env.pop("NO_COLOR")
+            home = Path(d) / "home"
+            proj = home / "projects" / "demo"
+            proj.mkdir(parents=True)
+            (proj / "main.py").write_text("")  # so language modules show up
+            env = {**os.environ, "STARSHIP_CONFIG": str(conf), "STARSHIP_CACHE": d, "HOME": str(home),
+                   "PWD": str(proj)}
+            env.pop("NO_COLOR", None)
             lines = []
             for status in ("0", "1"):
-                out = subprocess.run(["starship", "prompt", "--path", str(Path(d) / "project"), "--status", status,
-                                      "--terminal-width", "80"], capture_output=True, text=True, timeout=8,
-                                     env=env).stdout
+                out = subprocess.run(["starship", "prompt", "--path", str(proj), "--logical-path", str(proj),
+                                      "--status", status, "--terminal-width", "80"], capture_output=True,
+                                     text=True, timeout=8, env=env, cwd=str(proj)).stdout
                 lines.append(out.rstrip("\n"))
             return "\n".join(ansi_to_markup(l) for l in lines)
     except Exception:

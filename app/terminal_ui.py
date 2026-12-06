@@ -90,17 +90,12 @@ def fastfetch_group(win):
     g.add(cur_pic)
 
     def show_current():
+        # files in use are the first entry of "Ones I already have", which previews them; only built-ins need this
         kind, src, _logo = T.ff_current_parts()
-        cur_pic.set_visible(kind == "image")
-        cur_prev.set_visible(kind != "image")
-        if kind == "image":
-            cur_pic.set_filename(src)
-        elif kind == "builtin":
+        cur_pic.set_visible(False)
+        cur_prev.set_visible(kind == "builtin")
+        if kind == "builtin":
             cur_lab.set_text(T.ff_preview_builtin(src) or "(install fastfetch to preview)")
-        elif kind == "ascii":
-            cur_lab.set_text(T.ff_preview_file(src) or "(empty file)")
-        else:
-            cur_prev.set_visible(False)
 
     existing = T.ff_existing()
     src = Adw.ComboRow(title="Logo from", model=Gtk.StringList.new(SOURCES))
@@ -260,21 +255,20 @@ def starship_group(win):
         g.add(_install_row(win, "starship", "Starship", "Needed for the prompt styles."))
     cur = Adw.ActionRow(title="In use now", subtitle=esc(T.starship_current()))
     g.add(cur)
-    sh = T.user_shell()
-    if T.have("starship") and sh not in T.starship_in_shell():
-        path, line = T.SHELL_LINES[sh]
-        warn = Adw.ActionRow(title=f"Your shell ({sh}) doesn't start Starship",
-                             subtitle=esc(f"Styles do nothing until it does. This adds the start-up line to {path}"),
-                             subtitle_lines=0)
-        warn.add_prefix(Gtk.Image.new_from_icon_name("dialog-information-symbolic"))
+    if T.have("starship"):
+        for sh, rc in T.starship_missing_shells():
+            warn = Adw.ActionRow(title=f"{sh} doesn't start Starship",
+                                 subtitle=esc(f"Only needed if you use {sh}. Adds the start-up line to {rc}"),
+                                 subtitle_lines=0)
+            warn.add_prefix(Gtk.Image.new_from_icon_name("dialog-information-symbolic"))
 
-        def add():
-            ok, msg = T.starship_add_to_shell(sh)
-            win.toast(msg)
-            if ok:
-                warn.set_visible(False)
-        warn.add_suffix(_btn(f"Add to {sh}", add, "suggested-action"))
-        g.add(warn)
+            def add(sh=sh, warn=warn):
+                ok, msg = T.starship_add_to_shell(sh)
+                win.toast(msg)
+                if ok:
+                    warn.set_visible(False)
+            warn.add_suffix(_btn(f"Add to {sh}", add, "suggested-action"))
+            g.add(warn)
 
     presets = T.starship_presets()
     state = {"name": presets[0] if presets else ""}
