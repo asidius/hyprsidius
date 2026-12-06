@@ -7,7 +7,7 @@ from gi.repository import Adw, Gio, GLib, Gtk
 import terminal as T
 
 esc = GLib.markup_escape_text
-SOURCES = ["Built-in logo", "My own ASCII or text file", "My own image"]
+SOURCES = ["Ones I already have", "Built-in logo", "A new ASCII or text file", "A new image"]
 PROTOCOLS = [("auto", "Automatic"), ("kitty", "Kitty graphics (kitty, ghostty, WezTerm)"),
              ("kitty-direct", "Kitty graphics, direct"), ("sixel", "Sixel (foot, xterm)"),
              ("chafa", "Text blocks, any terminal"), ("iterm", "iTerm2 graphics")]
@@ -84,8 +84,49 @@ def fastfetch_group(win):
         g.add(_install_row(win, "fastfetch", "fastfetch", "Needed to show a logo in the terminal."))
     cur = Adw.ActionRow(title="In use now", subtitle=esc(T.ff_current_logo()))
     g.add(cur)
+    cur_prev, cur_lab = _mono("")
+    cur_pic = Gtk.Picture(content_fit=Gtk.ContentFit.CONTAIN, height_request=70, margin_top=6, margin_bottom=6)
+    g.add(cur_prev)
+    g.add(cur_pic)
+
+    def show_current():
+        kind, src, _logo = T.ff_current_parts()
+        cur_pic.set_visible(kind == "image")
+        cur_prev.set_visible(kind != "image")
+        if kind == "image":
+            cur_pic.set_filename(src)
+        elif kind == "builtin":
+            cur_lab.set_text(T.ff_preview_builtin(src) or "(install fastfetch to preview)")
+        elif kind == "ascii":
+            cur_lab.set_text(T.ff_preview_file(src) or "(empty file)")
+        else:
+            cur_prev.set_visible(False)
+
+    existing = T.ff_existing()
     src = Adw.ComboRow(title="Logo from", model=Gtk.StringList.new(SOURCES))
+    src.set_selected(0 if existing else 1)
     g.add(src)
+
+    # ones you already have
+    e_row = Adw.ComboRow(title="Your logos and images",
+                         model=Gtk.StringList.new([l for l, _p, _k in existing] or ["None found"]))
+    g.add(e_row)
+    e_prev, e_lab = _mono("")
+    e_pic = Gtk.Picture(content_fit=Gtk.ContentFit.CONTAIN, height_request=110, margin_top=6, margin_bottom=6)
+    g.add(e_prev)
+    g.add(e_pic)
+
+    def show_existing(*_):
+        if not existing:
+            return
+        _l, path, kind = existing[e_row.get_selected()]
+        e_pic.set_visible(kind == "image" and src.get_selected() == 0)
+        e_prev.set_visible(kind != "image" and src.get_selected() == 0)
+        if kind == "image":
+            e_pic.set_filename(path)
+        else:
+            e_lab.set_text(T.ff_preview_file(path) or "(empty file)")
+    e_row.connect("notify::selected", show_existing)
 
     # built-in
     names = T.ff_builtin_logos()
@@ -102,7 +143,7 @@ def fastfetch_group(win):
         b_lab.set_text(txt or "(no preview)")
     b_row.connect("notify::selected", show_builtin)
 
-    # ascii file
+    # new ascii file
     chosen = {"ascii": "", "image": ""}
     a_row = Adw.ActionRow(title="ASCII or text file", subtitle="Choose a .txt file with your artwork")
     a_row.add_suffix(_btn("Choose…", lambda: _choose(win, "Choose an ASCII art file", ["*.txt", "*.ascii", "*"],
@@ -117,7 +158,7 @@ def fastfetch_group(win):
         a_lab.set_text(T.ff_preview_file(path) or "(empty file)")
         update()
 
-    # image
+    # new image (also used for existing images: the display method applies to both)
     i_row = Adw.ActionRow(title="Image", subtitle="PNG, JPG, WebP or GIF. Needs a terminal that shows pictures")
     i_row.add_suffix(_btn("Choose…", lambda: _choose(win, "Choose an image", ["*.png", "*.jpg", "*.jpeg", "*.webp",
                                                                               "*.gif"], pick_image, "image/*")))
@@ -131,6 +172,12 @@ def fastfetch_group(win):
     g.add(width)
     pic = Gtk.Picture(content_fit=Gtk.ContentFit.CONTAIN, height_request=140, margin_top=6, margin_bottom=6)
     g.add(pic)
+    _k, _s, cur_logo = T.ff_current_parts()
+    for i, (key, _l) in enumerate(PROTOCOLS):  # start from what's in use now
+        if key == cur_logo.get("type"):
+            proto.set_selected(i)
+    if cur_logo.get("width"):
+        width.set_value(float(cur_logo["width"]))
 
     def pick_image(path):
         chosen["image"] = path
@@ -138,29 +185,49 @@ def fastfetch_group(win):
         pic.set_filename(path)
         update()
 
+    def existing_is_image():
+        return bool(existing) and existing[e_row.get_selected()][2] == "image"
+
     def update(*_):
         k = src.get_selected()
-        for w in (b_row, b_prev):
+        for w in (e_row,):
             w.set_visible(k == 0)
-        for w in (a_row, a_prev):
+        show_existing()
+        for w in (b_row, b_prev):
             w.set_visible(k == 1)
-        for w in (i_row, proto, width, pic):
+        for w in (a_row, a_prev):
             w.set_visible(k == 2)
-        apply_btn.set_sensitive(k == 0 or (k == 1 and bool(chosen["ascii"])) or (k == 2 and bool(chosen["image"])))
+        for w in (i_row, pic):
+            w.set_visible(k == 3)
+        proto.set_visible(k == 3 or (k == 0 and existing_is_image()))
+        width.set_visible(proto.get_visible())
+        if k != 0:
+            e_prev.set_visible(False)
+            e_pic.set_visible(False)
+        apply_btn.set_sensitive(k == 1 or (k == 0 and bool(existing)) or (k == 2 and bool(chosen["ascii"]))
+                                or (k == 3 and bool(chosen["image"])))
     src.connect("notify::selected", update)
+    e_row.connect("notify::selected", update)
 
     def apply():
         k = src.get_selected()
         try:
             if k == 0:
-                T.ff_logo_builtin(names[b_row.get_selected()])
+                path = existing[e_row.get_selected()][1]
+                if existing_is_image():
+                    T.ff_logo_image(path, PROTOCOLS[proto.get_selected()][0], int(width.get_value()))
+                else:
+                    T.ff_logo_existing(path)
             elif k == 1:
+                T.ff_logo_builtin(names[b_row.get_selected()])
+            elif k == 2:
                 T.ff_logo_ascii(chosen["ascii"])
             else:
                 T.ff_logo_image(chosen["image"], PROTOCOLS[proto.get_selected()][0], int(width.get_value()))
         except (OSError, ValueError) as e:
             return win.toast(f"Couldn't apply: {e}")
         cur.set_subtitle(esc(T.ff_current_logo()))
+        show_current()
         win.toast("fastfetch logo saved")
 
     def default():
@@ -169,6 +236,7 @@ def fastfetch_group(win):
         except OSError as e:
             return win.toast(f"Couldn't apply: {e}")
         cur.set_subtitle(esc(T.ff_current_logo()))
+        show_current()
         win.toast("fastfetch uses its default logo")
 
     apply_btn = _btn("Use this logo", apply, "suggested-action")
@@ -179,6 +247,7 @@ def fastfetch_group(win):
     g.add(row)
     update()
     show_builtin()
+    show_current()
     return g
 
 
@@ -191,22 +260,69 @@ def starship_group(win):
         g.add(_install_row(win, "starship", "Starship", "Needed for the prompt styles."))
     cur = Adw.ActionRow(title="In use now", subtitle=esc(T.starship_current()))
     g.add(cur)
-    if T.have("starship") and not T.starship_in_shell():
-        warn = Adw.ActionRow(title="Starship isn't started by your shell",
-                             subtitle="Add  starship init fish | source  to ~/.config/fish/config.fish "
-                                      "(bash: eval \"$(starship init bash)\" in ~/.bashrc)",
+    sh = T.user_shell()
+    if T.have("starship") and sh not in T.starship_in_shell():
+        path, line = T.SHELL_LINES[sh]
+        warn = Adw.ActionRow(title=f"Your shell ({sh}) doesn't start Starship",
+                             subtitle=esc(f"Styles do nothing until it does. This adds the start-up line to {path}"),
                              subtitle_lines=0)
         warn.add_prefix(Gtk.Image.new_from_icon_name("dialog-information-symbolic"))
+
+        def add():
+            ok, msg = T.starship_add_to_shell(sh)
+            win.toast(msg)
+            if ok:
+                warn.set_visible(False)
+        warn.add_suffix(_btn(f"Add to {sh}", add, "suggested-action"))
         g.add(warn)
+
     presets = T.starship_presets()
-    pr = Adw.ComboRow(title="Ready-made style", model=Gtk.StringList.new(presets), enable_search=True)
-    note = lambda *_: pr.set_subtitle(T.STARSHIP_NOTES.get(presets[pr.get_selected()], ""))
-    pr.connect("notify::selected", note)
-    note()
-    g.add(pr)
+    state = {"name": presets[0] if presets else ""}
+    # one row per style, with a sample prompt (good and failed command) under its name
+    labels = {}
+    first = None
+    for name in presets:
+        row = Gtk.ListBoxRow(activatable=True)
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4, margin_top=8, margin_bottom=8,
+                      margin_start=12, margin_end=12)
+        head = Gtk.Box(spacing=10)
+        chk = Gtk.CheckButton()
+        if first is None:
+            first = chk
+            chk.set_active(True)
+        else:
+            chk.set_group(first)
+        chk.connect("toggled", lambda c, n=name: c.get_active() and state.update(name=n))
+        title = Gtk.Label(label=name, xalign=0, hexpand=True)
+        title.add_css_class("heading")
+        head.append(chk)
+        head.append(title)
+        note = T.STARSHIP_NOTES.get(name)
+        if note:
+            nl = Gtk.Label(label=note, xalign=1)
+            nl.add_css_class("dim-label")
+            nl.add_css_class("caption")
+            head.append(nl)
+        prev = Gtk.Label(label="…", xalign=0, use_markup=True, selectable=False)
+        prev.add_css_class("monospace")
+        labels[name] = prev
+        box.append(head)
+        box.append(prev)
+        row.set_child(box)
+        row.connect("activate", lambda _r, c=chk: c.set_active(True))
+        g.add(row)
+
+    def load_previews():
+        for name in presets:
+            markup = T.starship_preview(name)
+            GLib.idle_add(lambda n=name, m=markup: (labels[n].set_markup(m) if m else
+                                                     labels[n].set_text("(preview needs Starship installed)"),
+                                                     False)[1])
+    import threading
+    threading.Thread(target=load_previews, daemon=True).start()
 
     def use_preset():
-        ok, msg = T.starship_apply_preset(presets[pr.get_selected()])
+        ok, msg = T.starship_apply_preset(state["name"])
         win.toast(msg)
         cur.set_subtitle(esc(T.starship_current()))
 

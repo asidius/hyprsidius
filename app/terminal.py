@@ -150,6 +150,67 @@ def ff_logo_image(path, protocol="auto", width=28, height=None):
     return dst
 
 
+def ff_current_parts():
+    """(kind, source, logo dict) for the logo in use: kind is 'default', 'builtin', 'ascii' or 'image'."""
+    logo = ff_config().get("logo")
+    if logo is None:
+        return "default", "", {}
+    if isinstance(logo, str):
+        logo = {"source": logo}
+    src, kind = str(logo.get("source", "")), logo.get("type", "auto")
+    if not src:
+        return "default", "", logo
+    if kind == "builtin":
+        return "builtin", src, logo
+    path = Path(src).expanduser()
+    if path.suffix.lower() in IMAGE_EXT:
+        return "image", str(path), logo
+    if path.exists() or "/" in src or path.suffix:
+        return "ascii", str(path), logo
+    return "builtin", src, logo  # a bare name is a builtin logo
+
+
+def ff_existing():
+    """Logos and images you already have: [(label, path, 'image' or 'ascii')]. Looks in fastfetch's own folder,
+    the one in use now and Omarchy's branding files."""
+    seen, out = set(), []
+
+    def add(path, label=None):
+        try:
+            path = Path(path).expanduser()
+            real = str(path.resolve())
+            if real in seen or not path.is_file():
+                return
+        except OSError:
+            return
+        seen.add(real)
+        kind = "image" if path.suffix.lower() in IMAGE_EXT else "ascii"
+        out.append((label or path.name, str(path), kind))
+    kind, src, _logo = ff_current_parts()
+    if kind in ("ascii", "image"):
+        add(src, f"{Path(src).name}  (in use)")
+    try:
+        for f in sorted(FF_DIR.rglob("*")):
+            if f.is_file() and (f.suffix.lower() in IMAGE_EXT | {".txt", ".ascii"}):
+                add(f)
+    except OSError:
+        pass
+    for base in (Path.home() / ".config/omarchy/branding", Path.home() / ".local/share/omarchy",
+                 Path("/usr/share/omarchy")):
+        for name in ("about.txt", "screensaver.txt", "logo.txt"):
+            add(base / name, f"Omarchy {name.split('.')[0]}")
+    return out
+
+
+def ff_logo_existing(path):
+    """Use a logo or image that's already on this machine. Keeps the display method if it is the one in use."""
+    kind, src, logo = ff_current_parts()
+    if Path(path).suffix.lower() in IMAGE_EXT:
+        same = kind == "image" and Path(src).resolve() == Path(path).resolve()
+        return ff_logo_image(path, logo.get("type", "auto") if same else "auto", logo.get("width", 28) if same else 28)
+    return ff_logo_ascii(path)
+
+
 def ff_builtin_logos():
     """Builtin logo names: the common ones first, then everything fastfetch knows."""
     names = []
@@ -254,14 +315,169 @@ def starship_current():
     return f"Custom file: {p.name}" + (f" ({first[0].lstrip('# ').strip()[:40]})" if first and first[0].startswith("#") else "")
 
 
-def starship_in_shell():
-    """Is 'starship init' in the shell startup files? Returns the shells that have it."""
-    found = []
-    for name, rel in (("fish", ".config/fish/config.fish"), ("bash", ".bashrc"), ("zsh", ".zshrc")):
-        f = Path.home() / rel
+def _has_init(paths):
+    for f in paths:
         try:
-            if "starship init" in f.read_text(errors="replace"):
-                found.append(name)
+            if f.is_file() and "starship init" in f.read_text(errors="replace"):
+                return True
         except OSError:
             pass
+    return False
+
+
+def starship_in_shell():
+    """Shells whose startup (yours, or Omarchy's defaults) runs 'starship init'."""
+    home, found = Path.home(), []
+    omarchy_bash = [p for base in (home / ".local/share/omarchy/default/bash", Path("/usr/share/omarchy/default/bash"))
+                    if base.is_dir() for p in base.rglob("*")]
+    fish = [home / ".config/fish/config.fish", *sorted((home / ".config/fish/conf.d").glob("*.fish"))]
+    for name, files in (("fish", fish),
+                        ("bash", [home / ".bashrc", home / ".bash_profile", home / ".profile", *omarchy_bash]),
+                        ("zsh", [home / ".zshrc"])):
+        if _has_init(files):
+            found.append(name)
     return found
+
+
+def user_shell():
+    import os
+    name = Path(os.environ.get("SHELL", "")).name
+    return name if name in ("fish", "bash", "zsh") else "bash"
+
+
+SHELL_LINES = {
+    "fish": ("~/.config/fish/config.fish", "if status is-interactive\n    starship init fish | source\nend"),
+    "bash": ("~/.bashrc", 'eval "$(starship init bash)"'),
+    "zsh": ("~/.zshrc", 'eval "$(starship init zsh)"'),
+}
+
+
+def starship_add_to_shell(shell):
+    """Append the start-up line to the shell's rc file (a copy is kept once). Returns (ok, message)."""
+    path, line = SHELL_LINES[shell]
+    f = Path(path).expanduser()
+    try:
+        f.parent.mkdir(parents=True, exist_ok=True)
+        _backup(f)
+        old = f.read_text() if f.exists() else ""
+        if "starship init" in old:
+            return True, "Already set up"
+        f.write_text(old.rstrip("\n") + ("\n\n" if old.strip() else "") + "# Starship prompt (added by Hyprsidius)\n"
+                     + line + "\n")
+    except OSError as e:
+        return False, str(e)
+    return True, f"Added to {path}. Open a new terminal to see it"
+
+
+# ---------------------------------------------------------------- previews
+_XTERM = ["#000000", "#cd0000", "#00cd00", "#cdcd00", "#3b78ff", "#cd00cd", "#00cdcd", "#e5e5e5",
+          "#7f7f7f", "#ff0000", "#00ff00", "#ffff00", "#5c5cff", "#ff00ff", "#00ffff", "#ffffff"]
+
+
+def _c256(n):
+    if n < 16:
+        return _XTERM[n]
+    if n >= 232:
+        v = 8 + (n - 232) * 10
+        return f"#{v:02x}{v:02x}{v:02x}"
+    n -= 16
+    lv = [0, 95, 135, 175, 215, 255]
+    return "#%02x%02x%02x" % (lv[n // 36], lv[(n // 6) % 6], lv[n % 6])
+
+
+def ansi_to_markup(text):
+    """Terminal colour codes to Pango markup, so a prompt can be shown in a label."""
+    from xml.sax.saxutils import escape as esc
+    fg = bg = None
+    bold = ital = under = False
+    out = []
+    pos = 0
+
+    def span(chunk):
+        if not chunk:
+            return
+        attrs = []
+        if fg:
+            attrs.append(f'foreground="{fg}"')
+        if bg:
+            attrs.append(f'background="{bg}"')
+        if bold:
+            attrs.append('weight="bold"')
+        if ital:
+            attrs.append('style="italic"')
+        if under:
+            attrs.append('underline="single"')
+        out.append(f"<span {' '.join(attrs)}>{esc(chunk)}</span>" if attrs else esc(chunk))
+    for m in re.finditer(r"\x1b\[([0-9;]*)m", text):
+        span(text[pos:m.start()])
+        pos = m.end()
+        codes = [int(x) if x else 0 for x in m[1].split(";")] or [0]
+        i = 0
+        while i < len(codes):
+            c = codes[i]
+            if c == 0:
+                fg = bg = None
+                bold = ital = under = False
+            elif c == 1:
+                bold = True
+            elif c == 3:
+                ital = True
+            elif c == 4:
+                under = True
+            elif c == 22:
+                bold = False
+            elif 30 <= c <= 37:
+                fg = _XTERM[c - 30]
+            elif 90 <= c <= 97:
+                fg = _XTERM[c - 82]
+            elif 40 <= c <= 47:
+                bg = _XTERM[c - 40]
+            elif 100 <= c <= 107:
+                bg = _XTERM[c - 92]
+            elif c == 39:
+                fg = None
+            elif c == 49:
+                bg = None
+            elif c in (38, 48) and i + 1 < len(codes):
+                if codes[i + 1] == 5 and i + 2 < len(codes):
+                    col = _c256(codes[i + 2])
+                    i += 2
+                elif codes[i + 1] == 2 and i + 4 < len(codes):
+                    col = "#%02x%02x%02x" % tuple(min(255, v) for v in codes[i + 2:i + 5])
+                    i += 4
+                else:
+                    col = None
+                if c == 38:
+                    fg = col
+                else:
+                    bg = col
+            i += 1
+    span(text[pos:])
+    return "".join(out)
+
+
+def starship_preview(name):
+    """A sample prompt for a preset as Pango markup, or ''. Uses a throwaway copy of the preset."""
+    import os
+    import tempfile
+    if not have("starship"):
+        return ""
+    try:
+        with tempfile.TemporaryDirectory(prefix="hyprsidius-prev-") as d:
+            conf = Path(d) / "s.toml"
+            r = subprocess.run(["starship", "preset", name, "-o", str(conf)], capture_output=True, timeout=8)
+            if r.returncode != 0:
+                return ""
+            (Path(d) / "project").mkdir()
+            (Path(d) / "project" / "main.py").write_text("")
+            env = {**os.environ, "STARSHIP_CONFIG": str(conf), "STARSHIP_CACHE": d, "NO_COLOR": ""}
+            env.pop("NO_COLOR")
+            lines = []
+            for status in ("0", "1"):
+                out = subprocess.run(["starship", "prompt", "--path", str(Path(d) / "project"), "--status", status,
+                                      "--terminal-width", "80"], capture_output=True, text=True, timeout=8,
+                                     env=env).stdout
+                lines.append(out.rstrip("\n"))
+            return "\n".join(ansi_to_markup(l) for l in lines)
+    except Exception:
+        return ""
