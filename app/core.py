@@ -14,7 +14,7 @@ import uuid
 from pathlib import Path
 
 APP_ID = "dev.ptdev.Hyprsidius"
-VERSION = "5.11.7"
+VERSION = "5.11.8"
 CONFIG_VERSION = 3  # bump with a migration in _migrate() whenever the settings format changes
 XDG_CONFIG = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
 RUNTIME = Path(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}")
@@ -895,12 +895,88 @@ def include_is_last():
     return not any(("dofile(" in l or "require(" in l) and not l.startswith("--") for l in lines[i + 1:])
 
 
+def _jsonc_block(text, start):
+    """Index just past the {...} that opens at text[start] (skips strings and comments), or -1."""
+    depth, i, n = 0, start, len(text)
+    while i < n:
+        c = text[i]
+        if c == '"':
+            i += 1
+            while i < n and text[i] != '"':
+                i += 2 if text[i] == "\\" else 1
+        elif text.startswith("//", i):
+            i = text.find("\n", i)
+            if i < 0:
+                return -1
+        elif text.startswith("/*", i):
+            i = text.find("*/", i)
+            if i < 0:
+                return -1
+            i += 1
+        elif c == "{":
+            depth += 1
+        elif c == "}":
+            depth -= 1
+            if depth == 0:
+                return i + 1
+        i += 1
+    return -1
+
+
+def sync_waybar_workspaces(cfg=None, reload=True):
+    """Waybar (Omarchy's bar) lists persistent workspaces on every monitor unless told which monitor each one
+    belongs to. Write your workspace placement into its hyprland/workspaces module. True if it changed."""
+    cfg = cfg or load_config()
+    ws = cfg.get("workspaces", {})
+    if not ws.get("managed") or not ws.get("map"):
+        return False
+    path = next((p for p in (XDG_CONFIG / "waybar" / "config.jsonc", XDG_CONFIG / "waybar" / "config") if p.exists()), None)
+    if not path:
+        return False
+    try:
+        text = path.read_text()
+    except OSError:
+        return False
+    m = re.search(r'"hyprland/workspaces"\s*:\s*\{', text)
+    if not m:
+        return False
+    end = _jsonc_block(text, m.end() - 1)
+    if end < 0:
+        return False
+    block = text[m.start():end]
+    nums = sorted((w for w in ws["map"] if str(w).isdigit()), key=int)
+    items = ", ".join(f'"{w}": ["{ws["map"][w]}"]' for w in nums)
+    new_pw = f'"persistent-workspaces": {{ {items} }}'
+    pm = re.search(r'"persistent-workspaces"\s*:\s*\{', block)
+    if pm:
+        pe = _jsonc_block(block, pm.end() - 1)
+        if pe < 0:
+            return False
+        nb = block[:pm.start()] + new_pw + block[pe:]
+    else:
+        nb = block[:m.end() - m.start()] + f"\n    {new_pw}," + block[m.end() - m.start():]
+    nb = re.sub(r'("all-outputs"\s*:\s*)true', r"\1false", nb)
+    if nb == block:
+        return False
+    backup = path.with_name(path.name + ".pre-hyprsidius")
+    try:
+        if not backup.exists():
+            shutil.copy2(path, backup)
+        path.write_text(text[:m.start()] + nb + text[end:])
+    except OSError:
+        return False
+    if reload:
+        subprocess.run(["pkill", "-SIGUSR2", "-x", "waybar"], capture_output=True)
+    return True
+
+
 def guard_include():
     """Keep our rules file loaded last. Setups that rewrite hyprland.lua (Omarchy updates and refreshes) can drop
     the require line or add files after it; put it back. Returns True if it fixed something."""
     try:
         if not LUA_CONF.exists() or not RULES_FILE.exists() or load_config().get("integration_off"):
             return False
+        sync_waybar_workspaces()  # an Omarchy update can reset the bar's workspace list
         if has_rules_include() and include_is_last():
             return False
         set_rules_include(True)
@@ -933,6 +1009,7 @@ def sync_rules(cfg, ensure_include=False):
         set_rules_include(True)  # a theme was added after us: move our line back to the end
     write_rules(cfg)
     reload_hyprland()
+    sync_waybar_workspaces(cfg)
     return added
 
 
