@@ -2,6 +2,7 @@
 
 import copy
 import os
+import re
 
 from gi.repository import Adw, GLib, Gtk
 
@@ -70,11 +71,16 @@ class BindDialog(Adw.Dialog):
             if guess:  # Hyprland only says "hl.dispatcher(x)" for Lua binds; the description tells what it does
                 self.e["dispatcher"], self.e["arg"] = guess
         movable = bool(self.e["replaces"]) and lua_action(self.e["dispatcher"], self.e["arg"]) is not None
+        if self.e["replaces"] and not movable and not guess and not self.e["command"]:
+            run = re.match(r"Run: (.+)", str((bind or {}).get("desc") or self.e["label"] or ""))
+            if run:  # the Lua source says which command it runs (a screenshot tool, say): reuse it
+                self.e["command"], self.e["kind"] = run[1].strip(), "command"
         self.kinds = [k for k in (KINDS_EXISTING if self.e["replaces"] else KINDS_NEW)
                       if k[0] != "original" or movable]
         self.kind = Adw.ComboRow(title="What it does", model=Gtk.StringList.new([l for _, l in self.kinds]))
         keys_kind = [k for k, _ in self.kinds]
-        self.kind.set_selected(keys_kind.index(self.e["kind"]) if self.e["kind"] in keys_kind else 0)
+        self.kind.set_selected(keys_kind.index(self.e["kind"]) if self.e["kind"] in keys_kind
+                               else keys_kind.index("command") if "command" in keys_kind else 0)
         self.kind.connect("notify::selected", lambda *_: self.check())
         g.add(self.kind)
         if self.e["replaces"] and not movable:
