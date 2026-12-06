@@ -14,7 +14,7 @@ import uuid
 from pathlib import Path
 
 APP_ID = "dev.ptdev.Hyprsidius"
-VERSION = "5.11.28"
+VERSION = "5.11.29"
 CONFIG_VERSION = 3  # bump with a migration in _migrate() whenever the settings format changes
 XDG_CONFIG = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
 RUNTIME = Path(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}")
@@ -909,17 +909,31 @@ def has_rules_include(old=False):
 
 
 def write_rules(cfg, profile=None):
+    """Write the generated Lua. Returns True if the file's content changed."""
     RULES_FILE.parent.mkdir(parents=True, exist_ok=True)
-    RULES_FILE.write_text(build_lua(cfg, profile))
+    new = build_lua(cfg, profile)
+    try:
+        if RULES_FILE.read_text() == new:
+            return False
+    except OSError:
+        pass
+    RULES_FILE.write_text(new)
+    return True
 
 
 def set_rules_include(on):
-    lines = _tidy([l for l in LUA_CONF.read_text().splitlines() if l.strip() not in INCLUDE_LINES])
+    old = LUA_CONF.read_text()
+    lines = _tidy([l for l in old.splitlines() if l.strip() not in INCLUDE_LINES])
+    changed = False
     if on:
-        write_rules(load_config())
+        changed = write_rules(load_config())
         lines += ["", "-- hyprsidius rules", REQUIRE_LINE]
-    LUA_CONF.write_text("\n".join(lines) + "\n")
-    reload_hyprland()
+    text = "\n".join(lines) + "\n"
+    if text != old:
+        LUA_CONF.write_text(text)
+        changed = True
+    if changed:  # every reload re-applies window rules to open windows and can shuffle them
+        reload_hyprland()
 
 
 def include_is_last():
@@ -1103,8 +1117,8 @@ def sync_rules(cfg, ensure_include=False):
         added = True
     elif not include_is_last():
         set_rules_include(True)  # a theme was added after us: move our line back to the end
-    write_rules(cfg)
-    reload_hyprland()
+    if write_rules(cfg) or added:
+        reload_hyprland()
     sync_waybar_workspaces(cfg)
     sync_steam_scale(cfg)
     sync_gdk_scale(cfg)
