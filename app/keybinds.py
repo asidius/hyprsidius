@@ -174,23 +174,67 @@ def _canon(combo):
     return " + ".join(out)
 
 
-def source_command(combo):
+def _table_command(desc, body):
+    """Omarchy's  { webapp = "..." }  style actions, turned into the command Omarchy itself would run
+    (same rules as command_from() in its helpers.lua). '' for kinds with no plain command."""
+    import shlex
+    q = shlex.quote
+    kv = dict(re.findall(r'(\w+)\s*=\s*' + _STR, body))
+    focus = bool(re.search(r"\bfocus\s*=\s*true", body))
+    if "omarchy" in kv:
+        return "omarchy-launch-" + kv["omarchy"]
+    if "menu" in kv:
+        return "omarchy-menu toggle " + q(kv["menu"])
+    if "panel" in kv:
+        return "omarchy-shell shell toggle " + q(kv["panel"])
+    if "audio" in kv:
+        return "omarchy-audio-output-volume " + q(kv["audio"])
+    if "brightness" in kv:
+        return "omarchy-brightness-display " + ("+5%" if kv["brightness"] == "raise" else "5%-")
+    if "ipc" in kv:
+        m = re.match(r"^(.+)\.([^.]+)$", kv["ipc"])
+        return f"omarchy-shell {q(m[1])} {q(m[2])}" if m else ""
+    if "panel_at" in kv:
+        m = re.match(r"^([^:]+):(.+)$", kv["panel_at"])
+        return f"omarchy-shell -q shell togglePanelAt {q(m[1] if m else 'right')} {q(m[2] if m else kv['panel_at'])}"
+    if "webapp" in kv:
+        return (f"omarchy-launch-or-focus-webapp {q(desc)} {q(kv['webapp'])}" if focus
+                else f"omarchy-launch-webapp {q(kv['webapp'])}")
+    if "tui" in kv:
+        return ("omarchy-launch-or-focus-tui " if focus else "omarchy-launch-tui ") + q(kv["tui"])
+    return ""
+
+
+def source_command(combo, desc=None):
     """The command a bind runs, read from Omarchy-style lines  o.bind("KEYS", "Label", "command")  or
-    hl.bind("KEYS", hl.dsp.exec_cmd("command")). '' when it can't be found."""
+    o.bind("KEYS", "Label", { webapp = "..." })  or  hl.bind("KEYS", hl.dsp.exec_cmd("command")).
+    Several files can bind the same keys (regional apps); the one whose label matches `desc` wins.
+    '' when it can't be found."""
     want = _canon(combo)
-    pats = (r'\bo\.bind\(\s*' + _STR + r'\s*,\s*' + _STR + r'\s*,\s*' + _STR,
-            r'hl\.bind\(\s*' + _STR + r'\s*,\s*hl\.dsp\.exec_cmd\(\s*' + _STR)
+    found = []  # (label, command)
     for f in _lua_files():
         try:
             text = f.read_text(errors="replace")
         except OSError:
             continue
         for line in text.splitlines():
-            for i, pat in enumerate(pats):
-                m = re.search(pat, line)
-                if m and _canon(m[1]) == want:
-                    return m[3 if i == 0 else 2].replace('\\"', '"')
-    return ""
+            m = re.search(r'\bo\.bind\(\s*' + _STR + r'\s*,\s*' + _STR + r'\s*,\s*' + _STR, line)
+            if m and _canon(m[1]) == want:
+                found.append((m[2], m[3].replace('\\"', '"')))
+                continue
+            m = re.search(r'hl\.bind\(\s*' + _STR + r'\s*,\s*hl\.dsp\.exec_cmd\(\s*' + _STR, line)
+            if m and _canon(m[1]) == want:
+                found.append(("", m[2].replace('\\"', '"')))
+                continue
+            m = re.search(r'\bo\.bind\(\s*' + _STR + r'\s*,\s*' + _STR + r'\s*,\s*\{(.*?)\}', line)
+            if m and _canon(m[1]) == want:
+                cmd = _table_command(m[2], m[3])
+                if cmd:
+                    found.append((m[2], cmd))
+    for label, cmd in found:
+        if desc and label == desc:
+            return cmd
+    return found[0][1] if found else ""
 
 
 # actions you can pick by hand: (label, dispatcher, argument hint or None when it takes none)

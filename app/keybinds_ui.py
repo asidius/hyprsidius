@@ -74,7 +74,7 @@ class BindDialog(Adw.Dialog):
         if self.e["replaces"] and not movable and not guess and not self.e["command"]:
             from keybinds import source_command
             run = re.match(r"Run: (.+)", str((bind or {}).get("desc") or self.e["label"] or ""))
-            cmd = source_command(self.e["replaces"]) or (run[1].strip() if run else "")
+            cmd = source_command(self.e["replaces"], (bind or {}).get("desc")) or (run[1].strip() if run else "")
             if cmd:  # the Lua source says which command it runs (a screenshot tool, say): reuse it
                 self.e["command"], self.e["kind"] = cmd, "command"
         self.kinds = [k for k in (KINDS_EXISTING if self.e["replaces"] else KINDS_NEW)
