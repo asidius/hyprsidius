@@ -188,6 +188,21 @@ def run_daemon():
                 log(f"include watcher: {e}")
     threading.Thread(target=watch_include, daemon=True).start()
 
+    def sweep_workspaces():
+        """Belt and braces: every few seconds, send anything on an unassigned workspace home."""
+        from core import tidy_workspaces
+        while True:
+            time.sleep(4)
+            try:
+                w = cfg().get("workspaces", {})
+                if w.get("managed") and w.get("block", True):
+                    n = tidy_workspaces(cfg(), back=state.get("last_ws"))
+                    if n:
+                        log(f"workspace lock: swept {n} window(s) off unassigned workspaces")
+            except Exception as e:
+                log(f"workspace sweep: {e}")
+    threading.Thread(target=sweep_workspaces, daemon=True).start()
+
     cfg()
     check_profile()
     state["started"] = True
@@ -211,7 +226,7 @@ def run_daemon():
                 if ev == "createworkspacev2":
                     w = cfg().get("workspaces", {})
                     name = parts[-1]
-                    if (w.get("managed") and w.get("lock") and name not in (w.get("map") or {})
+                    if (w.get("managed") and w.get("block", True) and name not in (w.get("map") or {})
                             and not name.startswith("special")):
                         threading.Thread(target=lock_workspace, args=(name,), daemon=True).start()
                     continue

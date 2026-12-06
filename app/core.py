@@ -14,7 +14,7 @@ import uuid
 from pathlib import Path
 
 APP_ID = "dev.ptdev.Hyprsidius"
-VERSION = "5.11.14"
+VERSION = "5.11.15"
 CONFIG_VERSION = 3  # bump with a migration in _migrate() whenever the settings format changes
 XDG_CONFIG = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
 RUNTIME = Path(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}")
@@ -183,7 +183,7 @@ def load_config():
     cfg.setdefault("ws_behaviour", {})
     cfg.setdefault("app_homes", [])
     cfg.setdefault("mouse", {"managed": False})
-    cfg["workspaces"] = {"managed": False, "map": {}, "lock": False, **cfg.get("workspaces", {})}
+    cfg["workspaces"] = {"managed": False, "map": {}, "block": True, **cfg.get("workspaces", {})}
     cfg["version"] = max(ver, CONFIG_VERSION)  # never mark settings as older than they are
     return cfg
 
