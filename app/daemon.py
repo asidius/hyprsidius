@@ -213,7 +213,9 @@ def run_daemon():
         s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         s.connect(str(RUNTIME / "hypr" / sig / ".socket2.sock"))
         with s, s.makefile("r", errors="replace") as f:
+            recent = []
             for line in f:
+                recent = (recent + [line.rstrip("\n")[:90]])[-8:]
                 ev, _, data = line.rstrip("\n").partition(">>")
                 if ev.startswith("monitoradded") or ev.startswith("monitorremoved"):
                     on_monitor_change()
@@ -228,6 +230,7 @@ def run_daemon():
                     name = parts[-1]
                     if (w.get("managed") and w.get("block", True) and name not in (w.get("map") or {})
                             and not name.startswith("special")):
+                        log(f"workspace '{name}' created right after: " + " | ".join(recent[:-1][-6:]))
                         threading.Thread(target=lock_workspace, args=(name,), daemon=True).start()
                     continue
                 if ev == "openwindow":
