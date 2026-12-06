@@ -165,6 +165,34 @@ def source_actions():
     return out
 
 
+def _canon(combo):
+    """Comparable form: 'code:107' and 'Print' both become 'print'."""
+    out = []
+    for p in norm(combo).split(" + "):
+        m = re.fullmatch(r"code:(\d+)", p, re.I)
+        out.append((KEYCODES.get(int(m[1]), p) if m else p).replace(" ", "").lower())
+    return " + ".join(out)
+
+
+def source_command(combo):
+    """The command a bind runs, read from Omarchy-style lines  o.bind("KEYS", "Label", "command")  or
+    hl.bind("KEYS", hl.dsp.exec_cmd("command")). '' when it can't be found."""
+    want = _canon(combo)
+    pats = (r'\bo\.bind\(\s*' + _STR + r'\s*,\s*' + _STR + r'\s*,\s*' + _STR,
+            r'hl\.bind\(\s*' + _STR + r'\s*,\s*hl\.dsp\.exec_cmd\(\s*' + _STR)
+    for f in _lua_files():
+        try:
+            text = f.read_text(errors="replace")
+        except OSError:
+            continue
+        for line in text.splitlines():
+            for i, pat in enumerate(pats):
+                m = re.search(pat, line)
+                if m and _canon(m[1]) == want:
+                    return m[3 if i == 0 else 2].replace('\\"', '"')
+    return ""
+
+
 # actions you can pick by hand: (label, dispatcher, argument hint or None when it takes none)
 ACTIONS = [
     ("Go to workspace", "workspace", "Workspace number, for example 3"),

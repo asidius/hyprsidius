@@ -72,9 +72,11 @@ class BindDialog(Adw.Dialog):
                 self.e["dispatcher"], self.e["arg"] = guess
         movable = bool(self.e["replaces"]) and lua_action(self.e["dispatcher"], self.e["arg"]) is not None
         if self.e["replaces"] and not movable and not guess and not self.e["command"]:
+            from keybinds import source_command
             run = re.match(r"Run: (.+)", str((bind or {}).get("desc") or self.e["label"] or ""))
-            if run:  # the Lua source says which command it runs (a screenshot tool, say): reuse it
-                self.e["command"], self.e["kind"] = run[1].strip(), "command"
+            cmd = source_command(self.e["replaces"]) or (run[1].strip() if run else "")
+            if cmd:  # the Lua source says which command it runs (a screenshot tool, say): reuse it
+                self.e["command"], self.e["kind"] = cmd, "command"
         self.kinds = [k for k in (KINDS_EXISTING if self.e["replaces"] else KINDS_NEW)
                       if k[0] != "original" or movable]
         self.kind = Adw.ComboRow(title="What it does", model=Gtk.StringList.new([l for _, l in self.kinds]))
