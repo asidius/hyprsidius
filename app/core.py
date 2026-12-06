@@ -14,7 +14,7 @@ import uuid
 from pathlib import Path
 
 APP_ID = "dev.ptdev.Hyprsidius"
-VERSION = "5.12.3"
+VERSION = "5.12.5"
 CONFIG_VERSION = 3  # bump with a migration in _migrate() whenever the settings format changes
 XDG_CONFIG = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
 RUNTIME = Path(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}")
@@ -1350,6 +1350,44 @@ SIMPLE_APPS = [
 for _a in SIMPLE_APPS:
     _a["simple"] = True
 APPS += SIMPLE_APPS
+
+
+MANGOHUD_DIR = XDG_CONFIG / "MangoHud"
+MANGOHUD_CONF = MANGOHUD_DIR / "MangoHud.conf"
+MANGOHUD_DEFAULT = """fps_limit_method=late
+fps_limit=180
+fps
+frametime
+cpu_stats
+cpu_temp
+gpu_stats
+gpu_temp
+pci_dev=0000:03:00.0
+
+position=top-center
+legacy_layout=true
+round_corners=6
+background_alpha=0.4
+font_size=14
+"""
+
+
+def write_mangohud_conf():
+    """Create ~/.config/MangoHud/ and MangoHud.conf. An existing file is copied aside first.
+    Returns (ok, message)."""
+    try:
+        MANGOHUD_DIR.mkdir(parents=True, exist_ok=True)
+        note = ""
+        if MANGOHUD_CONF.exists():
+            if MANGOHUD_CONF.read_text() == MANGOHUD_DEFAULT:
+                return True, "MangoHud config is already in place"
+            bak = MANGOHUD_CONF.with_name(f"MangoHud.conf.hyprsidius-{time.strftime('%Y%m%d-%H%M%S')}.bak")
+            shutil.copy2(MANGOHUD_CONF, bak)
+            note = f" (old one saved as {bak.name})"
+        MANGOHUD_CONF.write_text(MANGOHUD_DEFAULT)
+        return True, "MangoHud config created" + note
+    except OSError as e:
+        return False, f"Couldn't write the MangoHud config: {e}"
 
 
 def gpu_vendor():

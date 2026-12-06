@@ -1086,6 +1086,42 @@ class Window(Adw.ApplicationWindow):
         for a in GAMING_APPS:
             g.add(self.simple_app_row(a, picks, changed))
         page.add(g)
+        from core import MANGOHUD_CONF, write_mangohud_conf
+        mg = Adw.PreferencesGroup(title="MangoHud settings",
+                                  description="Creates ~/.config/MangoHud/MangoHud.conf with your overlay layout: "
+                                              "FPS and frametime, CPU and GPU load and temperature, top centre, "
+                                              "180 FPS limit.")
+        mrow = Adw.ActionRow(title="MangoHud.conf")
+        mbtn = button("Create config", lambda: make(), "suggested-action")
+
+        def mstate():
+            from core import MANGOHUD_DEFAULT
+            if not MANGOHUD_CONF.exists():
+                mrow.set_subtitle("Not found in ~/.config/MangoHud yet")
+                mbtn.set_label("Create config")
+                mbtn.set_sensitive(True)
+                return
+            try:
+                same = MANGOHUD_CONF.read_text() == MANGOHUD_DEFAULT
+            except OSError:
+                same = False
+            if same:
+                mrow.set_subtitle("Already there, and it matches this layout")
+                mbtn.set_label("Already in place")
+                mbtn.set_sensitive(False)
+            else:
+                mrow.set_subtitle("Already there, with different settings. Replacing it keeps a backup copy")
+                mbtn.set_label("Replace with this")
+                mbtn.set_sensitive(True)
+
+        def make():
+            ok, msg = write_mangohud_conf()
+            self.toast(msg)
+            mstate()
+        mrow.add_suffix(mbtn)
+        mstate()
+        mg.add(mrow)
+        page.add(mg)
         if not multilib_enabled():
             w = Adw.PreferencesGroup()
             row = Adw.ActionRow(title="The multilib repository is off",
