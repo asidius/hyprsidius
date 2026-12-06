@@ -14,7 +14,7 @@ import uuid
 from pathlib import Path
 
 APP_ID = "dev.ptdev.Hyprsidius"
-VERSION = "5.11.22"
+VERSION = "5.11.23"
 CONFIG_VERSION = 3  # bump with a migration in _migrate() whenever the settings format changes
 XDG_CONFIG = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
 RUNTIME = Path(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}")
@@ -962,6 +962,34 @@ def _jsonc_block(text, start):
     return -1
 
 
+def sync_gdk_scale(cfg=None, path=None):
+    """Omarchy reads GDK_SCALE from ~/.config/hypr/monitors.lua. Write our value there (one line, nothing else
+    touched) so it is the value everything starts with, not just what our own rules file says."""
+    cfg = cfg or load_config()
+    a = cfg.get("app_scale") or {}
+    f = Path(path) if path else XDG_CONFIG / "hypr" / "monitors.lua"
+    if not a.get("managed") or not f.exists():
+        return False
+    line = f'hl.env("GDK_SCALE", "{int(a.get("value", 1))}")  -- set by Hyprsidius'
+    try:
+        lines = f.read_text().splitlines()
+        pat = re.compile(r'^\s*(--\s*)?hl\.env\(\s*["\']GDK_SCALE["\'][^)]*\)')
+        hits = [i for i, l in enumerate(lines) if pat.match(l)]
+        live = [i for i in hits if not lines[i].lstrip().startswith("--")]
+        if live:
+            if lines[live[0]] == line:
+                return False
+            lines[live[0]] = line
+        elif hits:
+            lines[hits[0]] = line
+        else:
+            lines += ["", line]
+        f.write_text("\n".join(lines) + "\n")
+        return True
+    except OSError:
+        return False
+
+
 def sync_steam_scale(cfg=None):
     """Steam starts with whatever scale your login session had (Omarchy: GDK_SCALE=2). A launcher entry of our own
     sets the scale for Steam itself, so it is right however Steam is started from the menu."""
@@ -1079,6 +1107,7 @@ def sync_rules(cfg, ensure_include=False):
     reload_hyprland()
     sync_waybar_workspaces(cfg)
     sync_steam_scale(cfg)
+    sync_gdk_scale(cfg)
     return added
 
 
