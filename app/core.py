@@ -14,7 +14,7 @@ import uuid
 from pathlib import Path
 
 APP_ID = "dev.ptdev.Hyprsidius"
-VERSION = "5.11.19"
+VERSION = "5.11.20"
 CONFIG_VERSION = 3  # bump with a migration in _migrate() whenever the settings format changes
 XDG_CONFIG = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
 RUNTIME = Path(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}")
@@ -219,9 +219,32 @@ def set_state(**kw):
 
 
 # ---------------------------------------------------------------- Hyprland IPC
-def _ipc(cmd):
+def _live_sig():
+    """The running Hyprland's instance id. An app started from an old session carries a stale one in its
+    environment (the 'no monitors found' bug), so look for a socket that answers and adopt it."""
+    base = RUNTIME / "hypr"
+    try:
+        dirs = sorted((d for d in base.iterdir() if (d / ".socket.sock").exists()),
+                      key=lambda d: d.stat().st_mtime, reverse=True)
+    except OSError:
+        return None
+    for d in dirs:
+        try:
+            with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as t:
+                t.settimeout(1)
+                t.connect(str(d / ".socket.sock"))
+            os.environ["HYPRLAND_INSTANCE_SIGNATURE"] = d.name
+            return d.name
+        except OSError:
+            continue
+    return None
+
+
+def _ipc(cmd, _retry=True):
     """Talk to Hyprland's control socket directly (no hyprctl process spawn)."""
     sig = os.environ.get("HYPRLAND_INSTANCE_SIGNATURE")
+    if not sig and _retry:
+        sig = _live_sig()
     if sig:
         try:
             with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
@@ -236,7 +259,10 @@ def _ipc(cmd):
                     chunks.append(d)
             return b"".join(chunks).decode(errors="replace")
         except OSError:
-            pass
+            if _retry:  # stale instance id: find the live one and try once more
+                new = _live_sig()
+                if new and new != sig:
+                    return _ipc(cmd, False)
     try:
         if cmd.startswith("[[BATCH]]"):
             args = ["hyprctl", "--batch", cmd[9:]]
