@@ -56,7 +56,7 @@ L.append("")
 ids = [1, 2, 3, 4, 5]
 L.append("NG.workspace_ids = { 1, 2, 3, 4, 5 }")
 if primary:
-    L.append(f'hl.workspace_rule({{ workspace = "name:gaming", monitor = "{primary}", default = true }})')
+    L.append(f'hl.workspace_rule({{ workspace = "name:gaming", monitor = "{primary}" }})')
     L.append(f'hl.workspace_rule({{ workspace = "1", monitor = "{primary}", default = true, persistent = true }})')
     for n in ids[1:]:
         mon = second or primary

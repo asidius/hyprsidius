@@ -14,7 +14,7 @@ import uuid
 from pathlib import Path
 
 APP_ID = "dev.ptdev.Hyprsidius"
-VERSION = "5.11.3"
+VERSION = "5.11.4"
 CONFIG_VERSION = 3  # bump with a migration in _migrate() whenever the settings format changes
 XDG_CONFIG = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
 RUNTIME = Path(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}")
@@ -710,8 +710,10 @@ def build_lua(cfg, profile=None):
         for w in sorted(ws["map"], key=ws_sort_key):
             mon = ws["map"][w]
             default = "true" if firsts.get(mon) == w else "false"
+            # numbered workspaces always exist; named ones (gaming) only appear while something is on them
+            keep = "true" if str(w).isdigit() else "false"
             out.append(f"pcall(hl.workspace_rule, {{ workspace = {lua_q(ws_selector(w))}, monitor = {lua_q(mon)}, "
-                       f"persistent = true, default = {default} }})")
+                       f"persistent = {keep}, default = {default} }})")
         # Hyprland makes one workspace per monitor before rules apply; move them where they belong
         out.append(f'pcall(hl.on, "hyprland.start", function() hl.exec_cmd({lua_q(command("--place-workspaces", "--login"))}) end)')
         out.append("")
@@ -827,7 +829,9 @@ def build_lua(cfg, profile=None):
     # workspace, like Steam games. Before app homes so your own assignments still win.
     if "gaming" in (cfg["workspaces"].get("map") or {}) or (HYPR_DIR / "noirglass").exists():
         g = lua_q(r"(?i)^(fortnite.*|.*-win64-shipping\.exe)$")
-        out += ["", "-- Games outside Steam (Fortnite, Proton games) go to the gaming workspace",
+        out += ["", "-- The gaming workspace is never the start workspace and only shows while a game is on it",
+                'pcall(hl.workspace_rule, { workspace = "name:gaming", persistent = false, default = false })',
+                "", "-- Games outside Steam (Fortnite, Proton games) go to the gaming workspace",
                 f'pcall(hl.window_rule, {{ name = "hyprsidius-games", match = {{ class = {g} }}, '
                 f'workspace = "name:gaming", content = "game" }})',
                 f'pcall(hl.window_rule, {{ name = "hyprsidius-games-title", match = {{ title = "^Fortnite$" }}, '
@@ -1276,7 +1280,10 @@ def place_workspaces(cfg=None, login=False):
     connected = set(current_monitor_names())
     act = hypr_json("activeworkspace") or {}
     pairs = []
+    existing = {str(w.get("name")) for w in (hypr_json("workspaces") or [])}
     for w, mon in sorted(ws["map"].items(), key=lambda kv: ws_sort_key(kv[0])):
+        if not str(w).isdigit() and ws_selector(w).removeprefix("name:") not in existing:
+            continue  # named workspaces (gaming) are only moved if they exist; never created here
         if mon in connected:
             sel = ws_selector(w)
             pairs.append((f"moveworkspacetomonitor {sel} {mon}",
