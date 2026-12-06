@@ -617,6 +617,7 @@ class Window(Adw.ApplicationWindow):
                                     ("look", "Look", self.build_look),
                                     ("apps", "Apps", self.build_apps_all),
                                     ("gaming", "Gaming", self.build_gaming),
+                                    ("terminal", "Terminal", self.build_terminal),
                                     ("keybinds", "Keybinds", self.build_keybinds),
                                     ("mouse", "Mouse and focus", self.build_mouse),
                                     ("power", "Power", self.build_power),
@@ -1045,6 +1046,10 @@ class Window(Adw.ApplicationWindow):
                 g.add(self.simple_app_row(a))
         page.add(g)
         return page
+
+    def build_terminal(self):
+        from terminal_ui import build_page
+        return build_page(self)
 
     def build_gaming(self):
         from core import GAMING_APPS, gpu_vendor, multilib_enabled
