@@ -14,7 +14,7 @@ import uuid
 from pathlib import Path
 
 APP_ID = "dev.ptdev.Hyprsidius"
-VERSION = "5.11.16"
+VERSION = "5.11.17"
 CONFIG_VERSION = 3  # bump with a migration in _migrate() whenever the settings format changes
 XDG_CONFIG = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
 RUNTIME = Path(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}")
@@ -698,7 +698,7 @@ def build_lua(cfg, profile=None):
     a = cfg.get("app_scale") or {}
     if a.get("managed"):
         v = str(int(a.get("value", 1)))
-        out += ["-- App scaling", f'pcall(hl.env, "GDK_SCALE", "{v}")',
+        out += ["-- App scaling", f'pcall(hl.env, "GDK_SCALE", "{v}")', f'pcall(hl.env, "STEAM_FORCE_DESKTOPUI_SCALING", "{v}.0")',
                 'pcall(hl.config, { xwayland = { force_zero_scaling = true } })', ""]
 
     # primary monitor
