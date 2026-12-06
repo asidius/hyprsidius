@@ -2249,6 +2249,32 @@ def glass_css(a):
             "window.background, window.dialog, popover > contents { backdrop-filter: blur(20px); }\n")
 
 
+def omarchy_css():
+    """On Omarchy the app takes the compositor's corner radius (0 by default) so it matches its flat, square look."""
+    from core import compositor_rounding
+    r = compositor_rounding()
+    if r is None:
+        r = 0
+    w = r
+    c = min(r, 6)
+    return (f"window, window.background, window.csd, window.solid-csd, window.dialog, window.messagedialog {{ border-radius: {w}px; }}\n"
+            f"headerbar {{ border-radius: {w}px {w}px 0 0; }}\n"
+            f".card, list.boxed-list, .boxed-list, .osd {{ border-radius: {w}px; }}\n"
+            f"button, entry, spinbutton, dropdown, dropdown > button, searchbar, .toast, popover > contents, "
+            f"menu, switch, scale trough, progressbar trough, progressbar progress, row.activatable {{ border-radius: {c}px; }}\n"
+            f"toast {{ border-radius: {c}px; }}\n")
+
+
+def apply_omarchy_style():
+    from core import is_omarchy
+    if not is_omarchy():
+        return
+    prov = Gtk.CssProvider()
+    prov.load_from_string(omarchy_css())
+    Gtk.StyleContext.add_provider_for_display(Gdk.Display.get_default(), prov,
+                                              Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION + 1)
+
+
 def apply_glass():
     """Turn the see-through (blurred by Hyprland) look on or off, live."""
     disp = Gdk.Display.get_default()
@@ -2284,6 +2310,7 @@ def run_gui():
         Gtk.StyleContext.add_provider_for_display(Gdk.Display.get_default(), base,
                                                   Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
         apply_glass()
+        apply_omarchy_style()
     app.connect("startup", setup)
     app.connect("activate", lambda a: (a.props.active_window or Window(a)).present())
     return app.run(None)

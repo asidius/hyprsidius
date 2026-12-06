@@ -14,7 +14,7 @@ import uuid
 from pathlib import Path
 
 APP_ID = "dev.ptdev.Hyprsidius"
-VERSION = "5.11.5"
+VERSION = "5.11.6"
 CONFIG_VERSION = 3  # bump with a migration in _migrate() whenever the settings format changes
 XDG_CONFIG = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
 RUNTIME = Path(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}")
@@ -893,6 +893,30 @@ def include_is_last():
         return True
     i = len(lines) - 1 - lines[::-1].index(REQUIRE_LINE)
     return not any(("dofile(" in l or "require(" in l) and not l.startswith("--") for l in lines[i + 1:])
+
+
+def guard_include():
+    """Keep our rules file loaded last. Setups that rewrite hyprland.lua (Omarchy updates and refreshes) can drop
+    the require line or add files after it; put it back. Returns True if it fixed something."""
+    try:
+        if not LUA_CONF.exists() or not RULES_FILE.exists() or load_config().get("integration_off"):
+            return False
+        if has_rules_include() and include_is_last():
+            return False
+        set_rules_include(True)
+        return True
+    except Exception:
+        return False
+
+
+def compositor_rounding():
+    """Window corner radius Hyprland uses now (Omarchy's look: 0 by default), or None."""
+    try:
+        out = subprocess.run(["hyprctl", "getoption", "decoration:rounding", "-j"], capture_output=True,
+                             text=True, timeout=3).stdout
+        return max(0, int(json.loads(out).get("int", 0)))
+    except Exception:
+        return None
 
 
 def sync_rules(cfg, ensure_include=False):

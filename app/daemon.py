@@ -163,6 +163,19 @@ def run_daemon():
                 log(f"wallpaper watcher: {e}")
     threading.Thread(target=watch_wallpaper, daemon=True).start()
 
+    def watch_include():
+        """Hyprsidius must load last. If an update of your setup rewrote hyprland.lua, put it back."""
+        from core import guard_include
+        while True:
+            time.sleep(20)
+            try:
+                if guard_include():
+                    log("hyprland.lua changed: moved the Hyprsidius rules back to the end")
+                    time.sleep(40)
+            except Exception as e:
+                log(f"include watcher: {e}")
+    threading.Thread(target=watch_include, daemon=True).start()
+
     cfg()
     check_profile()
     state["started"] = True
