@@ -14,7 +14,7 @@ import uuid
 from pathlib import Path
 
 APP_ID = "dev.ptdev.Hyprsidius"
-VERSION = "5.11.4"
+VERSION = "5.11.5"
 CONFIG_VERSION = 3  # bump with a migration in _migrate() whenever the settings format changes
 XDG_CONFIG = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
 RUNTIME = Path(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}")
@@ -1029,6 +1029,19 @@ THEMES = [{
 }]
 
 
+def is_omarchy():
+    """Omarchy sets up its own Hyprland, bar and themes; Noir Glass is built for the CachyOS + Noctalia setup."""
+    return any(p.exists() for p in (Path.home() / ".local/share/omarchy", Path("/usr/share/omarchy"))) \
+        or bool(shutil.which("omarchy-version") or shutil.which("omarchy-menu"))
+
+
+def theme_blocked(t):
+    """Why this theme can't be installed here, or ''."""
+    if t["id"] == "noirglass" and is_omarchy():
+        return "Omarchy detected. Noir Glass replaces the bar, terminal and GTK theme, which clashes with Omarchy's own themes."
+    return ""
+
+
 def theme_installed(t):
     try:
         return t["module"].exists() and t["marker"] in LUA_CONF.read_text()
@@ -1077,6 +1090,8 @@ def run_tray_command(c):
 
 def theme_job(t, action, opts=()):
     """Install, update monitors for, or remove a theme, then put Hyprsidius back in charge of overrides."""
+    if action in ("install", "config") and theme_blocked(t):
+        return None
     script = {"install": "install.sh", "config": "install.sh", "uninstall": "uninstall.sh"}[action]
     args = list(opts) + (["--config"] if action == "config" else [])
     body = (f"cd {shlex.quote(str(t['dir']))} && bash {script} {' '.join(shlex.quote(a) for a in args)}; "

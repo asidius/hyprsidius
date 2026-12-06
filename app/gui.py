@@ -17,7 +17,7 @@ from core import (ANCHOR_LABELS, ANCHORS, APP_ID, CONFIG_FILE, LUA_CONF, POSITIO
                   has_rules_include, hypr_json, load_config, mon_geom, normalize, pid_alive,
                   rule_matches, save_config, set_autostart, set_rules_include, spawn, start_daemon,
                   start_tray, stop_daemon, stop_tray, sync_rules, tray_alive, tray_available, THEMES,
-                  installed_theme, theme_installed, theme_job, APPS, app_installed, app_version,
+                  installed_theme, theme_installed, theme_job, theme_blocked, APPS, app_installed, app_version,
                   app_source, app_job, BACKUP_DIR, set_x11_primary, app_status, place_workspaces,
                   apps_job)
 
@@ -1147,7 +1147,10 @@ class Window(Adw.ApplicationWindow):
     def theme_group(self, t):
         inst = theme_installed(t)
         g = Adw.PreferencesGroup(title=esc(t["name"]), description=esc(t["summary"]))
-        g.add(Adw.ActionRow(title="Status", subtitle="Installed" if inst else "Not installed"))
+        blocked = theme_blocked(t)
+        g.add(Adw.ActionRow(title="Status", subtitle="Installed" if inst else ("Not available" if blocked else "Not installed")))
+        if blocked and not inst:
+            g.add(Adw.ActionRow(title="Can't install here", subtitle=esc(blocked), subtitle_lines=0))
         pkgs = switch("Install and update its packages", True,
                       "Noctalia, Kvantum, kitty, fonts, Luciole and the cursor theme")
         login = switch("Theme the login screen", True)
@@ -1159,6 +1162,8 @@ class Window(Adw.ApplicationWindow):
             g.add(keep)
 
         def go(action, opts=()):
+            if action in ("install", "config") and theme_blocked(t):
+                return self.toast("Noir Glass is blocked on Omarchy.")
             term = theme_job(t, action, opts)
             if not term:
                 return self.toast("No terminal found. Install kitty or foot.")
@@ -1174,7 +1179,11 @@ class Window(Adw.ApplicationWindow):
             if not apps.get_active():
                 opts.append("--keep-apps")
             go("install", opts)
-        btns = [button("Reinstall" if inst else "Install", install, "suggested-action")]
+        ib = button("Reinstall" if inst else "Install", install, "suggested-action")
+        if blocked:
+            ib.set_sensitive(False)
+            ib.set_tooltip_text(blocked)
+        btns = [ib]
         if inst:
             btns.insert(0, button("Update for my monitors", lambda: go("config"),
                                   tooltip="Re-detect monitors and workspaces"))
