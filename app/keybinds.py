@@ -165,6 +165,48 @@ def source_actions():
     return out
 
 
+# actions you can pick by hand: (label, dispatcher, argument hint or None when it takes none)
+ACTIONS = [
+    ("Go to workspace", "workspace", "Workspace number, for example 3"),
+    ("Move window to workspace and go there", "movetoworkspace", "Workspace number, for example 3"),
+    ("Send window to workspace, stay here", "movetoworkspacesilent", "Workspace number, for example 3"),
+    ("Close window", "killactive", None),
+    ("Float or tile window", "togglefloating", None),
+    ("Fullscreen", "fullscreen", "0"),
+    ("Maximize window", "fullscreen", "1"),
+    ("Focus window in a direction", "movefocus", "left, right, up or down"),
+    ("Move window in a direction", "movewindow", "left, right, up or down"),
+    ("Pin window", "pin", None),
+    ("Pseudotile", "pseudo", None),
+    ("Toggle split", "togglesplit", None),
+]
+
+
+def guess_action(desc):
+    """(dispatcher, arg) for a bind whose Lua action can't be read, guessed from its description. Or None."""
+    t = str(desc or "").strip().lower()
+    ws = lambda w: "name:gaming" if w.strip("., ") in ("the", "gaming") else w.strip("., ")
+    m = re.search(r"(?:move|send) (?:the )?(?:active )?window to (?:the )?(?:workspace )?(\S+?)(?: workspace)?(?: and|$|\s)", t)
+    if m and ws(m[1]) != "workspace":
+        return ("movetoworkspacesilent" if re.search(r"silent|stay|send ", t) else "movetoworkspace", ws(m[1]))
+    m = re.search(r"(?:go to|switch to|focus|show) (?:the )?(?:workspace )?(\S+?)(?: workspace)?$", t)
+    if m and re.search(r"workspace", t) and ws(m[1]) != "workspace":
+        return ("workspace", ws(m[1]))
+    for pat, d, a in ((r"^(close|kill) (the )?(active )?window", "killactive", ""),
+                      (r"(toggle )?float", "togglefloating", ""), (r"^maximi[sz]e", "fullscreen", "1"),
+                      (r"^fullscreen", "fullscreen", "0"), (r"^pin", "pin", ""), (r"^pseudo", "pseudo", ""),
+                      (r"toggle split|^layout: togglesplit", "togglesplit", "")):
+        if re.search(pat, t):
+            return (d, a)
+    m = re.search(r"^focus (left|right|up|down)", t)
+    if m:
+        return ("movefocus", m[1])
+    m = re.search(r"^move window (left|right|up|down)", t)
+    if m:
+        return ("movewindow", m[1])
+    return None
+
+
 def current_binds():
     """Hyprland's binds right now (yours included, once applied)."""
     out = []
@@ -207,7 +249,7 @@ def lua_action(dispatcher, arg):
     if d == "movetoworkspace" and a:
         # move quietly, then go there: a plain follow-move pulls a workspace shown on the other monitor over, swapping them
         return (f"function() hl.dispatch(hl.dsp.window.move({{ workspace = {lua_q(a)}, follow = false }})); "
-                f"return hl.dsp.focus({{ workspace = {lua_q(a)} }}) end")
+                f"hl.dispatch(hl.dsp.focus({{ workspace = {lua_q(a)} }})) end")
     if d == "movefocus" and a.lower() in DIRS:
         return f"hl.dsp.focus({{ direction = {lua_q(DIRS[a.lower()])} }})"
     if d == "movewindow" and a.lower() in DIRS:

@@ -30,8 +30,10 @@ for slot = 1, 10 do
   local code = "code:" .. tostring(slot + 9)
   -- quiet move, then go there: a plain follow-move swaps with a workspace showing on the other monitor
   B(M .. " + " .. code,           function()
-    hl.dispatch(hl.dsp.window.move({ workspace = ws, follow = false }))
-    return hl.dsp.focus({ workspace = ws })
+    return function()  -- runs when the key is pressed, not when the config loads
+      hl.dispatch(hl.dsp.window.move({ workspace = ws, follow = false }))
+      hl.dispatch(hl.dsp.focus({ workspace = ws }))
+    end
   end, { description = "Move window to workspace " .. ws .. " and go there" })
   B(M .. " + SHIFT + " .. code,   function() return hl.dsp.focus({ workspace = ws }) end, { description = "Go to workspace " .. ws })
 end

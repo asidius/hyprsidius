@@ -6,13 +6,13 @@ import os
 from gi.repository import Adw, GLib, Gtk
 
 from core import load_config
-from keybinds import conflicts, current_binds, lua_action, new_entry, norm, pretty, same
+from keybinds import ACTIONS, conflicts, current_binds, guess_action, lua_action, new_entry, norm, pretty, same
 
 esc = GLib.markup_escape_text
 
-KINDS_EXISTING = [("original", "Keep what it does, use new keys"), ("command", "Run a command instead"),
-                  ("off", "Turn this keybind off")]
-KINDS_NEW = [("command", "Run a command")]
+KINDS_EXISTING = [("original", "Keep what it does, use new keys"), ("action", "A Hyprland action"),
+                  ("command", "Run a command instead"), ("off", "Turn this keybind off")]
+KINDS_NEW = [("command", "Run a command"), ("action", "A Hyprland action")]
 
 
 def _btn(label, cb, style=None, icon=None, tooltip=None):
@@ -64,6 +64,11 @@ class BindDialog(Adw.Dialog):
         self.keys.connect("changed", lambda *_: self.check())
         g.add(self.keys)
 
+        guess = None
+        if self.e["replaces"] and lua_action(self.e["dispatcher"], self.e["arg"]) is None:
+            guess = guess_action((bind or {}).get("desc") or self.e["label"])
+            if guess:  # Hyprland only says "hl.dispatcher(x)" for Lua binds; the description tells what it does
+                self.e["dispatcher"], self.e["arg"] = guess
         movable = bool(self.e["replaces"]) and lua_action(self.e["dispatcher"], self.e["arg"]) is not None
         self.kinds = [k for k in (KINDS_EXISTING if self.e["replaces"] else KINDS_NEW)
                       if k[0] != "original" or movable]
@@ -73,9 +78,20 @@ class BindDialog(Adw.Dialog):
         self.kind.connect("notify::selected", lambda *_: self.check())
         g.add(self.kind)
         if self.e["replaces"] and not movable:
-            note = Adw.ActionRow(title="This action can't be moved to other keys",
-                                 subtitle="Hyprsidius can turn it off or replace it with a command.")
+            note = Adw.ActionRow(title="Hyprsidius can't read this action",
+                                 subtitle="Pick A Hyprland action and set it again, run a command, or turn it off.",
+                                 subtitle_lines=0)
             g.add(note)
+        self.act = Adw.ComboRow(title="Action", model=Gtk.StringList.new([a[0] for a in ACTIONS]))
+        self.act_arg = Adw.EntryRow(title="Workspace number, or direction")
+        d0, a0 = self.e["dispatcher"], self.e["arg"]
+        for i, (_l, d, hint) in enumerate(ACTIONS):
+            if d == d0 and (hint is None or d != "fullscreen" or str(a0) == hint):
+                self.act.set_selected(i)
+                break
+        self.act_arg.set_text(str(a0) if a0 and d0 in {x[1] for x in ACTIONS} else "")
+        g.add(self.act)
+        g.add(self.act_arg)
         self.cmd = Adw.EntryRow(title="Command to run, for example kitty")
         self.cmd.set_text(self.e["command"])
         g.add(self.cmd)
@@ -98,6 +114,7 @@ class BindDialog(Adw.Dialog):
         self.warn = Adw.PreferencesGroup(title="These keys are already used")
         self.warn_rows = []
         page.add(self.warn)
+        self.act.connect("notify::selected", lambda *_: self.check())
         self.check()
 
     def current_kind(self):
@@ -107,6 +124,11 @@ class BindDialog(Adw.Dialog):
         kind = self.current_kind()
         self.cmd.set_visible(kind == "command")
         self.app_pick.set_visible(kind == "command")
+        self.act.set_visible(kind == "action")
+        spec = ACTIONS[self.act.get_selected()]
+        self.act_arg.set_visible(kind == "action" and spec[2] is not None and spec[1] != "fullscreen")
+        if self.act_arg.get_visible():
+            self.act_arg.set_title(spec[2])
         self.keys.set_sensitive(kind != "off")
         for r in self.warn_rows:
             self.warn.remove(r)
@@ -150,6 +172,13 @@ class BindDialog(Adw.Dialog):
             return self.win.toast("Enter the keys first")
         if kind == "command" and not self.cmd.get_text().strip():
             return self.win.toast("Enter a command to run")
+        if kind == "action":
+            _l, d, hint = ACTIONS[self.act.get_selected()]
+            a = hint if d == "fullscreen" else (self.act_arg.get_text().strip() if hint else "")
+            if hint and not a:
+                return self.win.toast("Fill in the " + ("workspace" if "orkspace" in hint else "direction"))
+            self.e.update(dispatcher=d, arg=a)
+            kind = "original"
         self.e.update(kind=kind, keys=combo if kind != "off" else "", command=self.cmd.get_text().strip())
         if not self.e["label"]:
             self.e["label"] = self.e["command"] if kind == "command" else ""
