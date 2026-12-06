@@ -1362,6 +1362,10 @@ class Window(Adw.ApplicationWindow):
             self.commit(c, "Workspaces applied", rebuild=("wsbehave",))
             place_workspaces(load_config())
             move_open_windows(list(pending.values()))  # apps already open go there now too
+            from core import tidy_workspaces
+            n = tidy_workspaces(load_config())  # windows on workspaces you didn't assign (like 11) come home
+            if n:
+                self.toast(f"Moved {n} window{'s' if n != 1 else ''} from unassigned workspaces to their monitor's own")
         top.set_header_suffix(button("Save", save, "suggested-action"))
         page.add(top)
         mon_names = [m["name"] for m in hypr_json("monitors") if not m.get("disabled")]

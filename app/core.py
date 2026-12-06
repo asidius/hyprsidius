@@ -14,7 +14,7 @@ import uuid
 from pathlib import Path
 
 APP_ID = "dev.ptdev.Hyprsidius"
-VERSION = "5.11.11"
+VERSION = "5.11.12"
 CONFIG_VERSION = 3  # bump with a migration in _migrate() whenever the settings format changes
 XDG_CONFIG = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
 RUNTIME = Path(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}")
@@ -1414,6 +1414,41 @@ def place_workspaces(cfg=None, login=False):
     sel = ws_selector(back)
     pairs.append((f"workspace {sel}", f"hl.dsp.focus({{ workspace = {lua_q(sel)} }})"))
     dispatch_many(pairs)
+
+
+def tidy_workspaces(cfg=None):
+    """Windows that landed on a workspace you didn't assign (Hyprland makes one per monitor at startup, e.g. 11)
+    go to that monitor's own workspace, and the monitor shows it again. Returns how many windows moved."""
+    cfg = cfg or load_config()
+    ws = cfg["workspaces"]
+    if not ws["managed"] or not ws["map"]:
+        return 0
+    known = {str(w) for w in ws["map"]}
+    homes = {}
+    for w in sorted(ws["map"], key=ws_sort_key):
+        homes.setdefault(ws["map"][w], str(w))
+    pairs, moved = [], 0
+    stray_ids = {}
+    for w in hypr_json("workspaces") or []:
+        name, mon = str(w.get("name")), w.get("monitor")
+        if name in known or name.startswith("special") or w.get("id", 0) <= 0 or mon not in homes:
+            continue
+        stray_ids[w["id"]] = mon
+    for c in hypr_json("clients") or []:
+        mon = stray_ids.get((c.get("workspace") or {}).get("id"))
+        if mon and c.get("mapped", True):
+            t = f"address:{c['address']}"
+            sel = ws_selector(homes[mon])
+            pairs.append((f"movetoworkspacesilent {sel},{t}",
+                          f'hl.dsp.window.move({{ workspace = {lua_q(sel)}, window = "{t}", follow = false }})'))
+            moved += 1
+    for m in hypr_json("monitors") or []:
+        if (m.get("activeWorkspace") or {}).get("id") in stray_ids and m.get("name") in homes:
+            sel = ws_selector(homes[m["name"]])
+            pairs.append((f"focusworkspaceoncurrentmonitor {sel}", f"hl.dsp.focus({{ workspace = {lua_q(sel)} }})"))
+    if pairs:
+        dispatch_many(pairs)
+    return moved
 
 
 # ---------------------------------------------------------------- updates from GitHub
