@@ -1776,8 +1776,15 @@ class Window(Adw.ApplicationWindow):
         prim_row.connect("notify::selected", on_prim)
         ws1 = switch("Workspace 1 opens on the primary monitor", self.cfg.get("primary_ws1", True))
         align = combo("Line up along", ["Top edges", "Centres", "Bottom edges"])
+        a = self.cfg.get("app_scale", {})
+        sc_on = switch("Set app scaling", a.get("managed", False),
+                       "GTK and XWayland apps like Steam. Omarchy sets 2, which makes them huge on a 1x monitor. "
+                       "Restart the app to see it.")
+        sc_val = combo("App scale", ["1", "2", "3"], max(0, min(2, int(a.get("value", 1)) - 1)))
         g.add(prim_row)
         g.add(ws1)
+        g.add(sc_on)
+        g.add(sc_val)
         g.add(align)
         g.add(warn)
         g.add(button_row(
@@ -1787,7 +1794,8 @@ class Window(Adw.ApplicationWindow):
         gaps = canvas.gaps()
         if gaps:
             changed()
-        self.layout_values = lambda: {"primary_monitor": canvas.primary, "primary_ws1": ws1.get_active()}
+        self.layout_values = lambda: {"primary_monitor": canvas.primary, "primary_ws1": ws1.get_active(),
+                                      "app_scale": {"managed": sc_on.get_active(), "value": sc_val.get_selected() + 1}}
         self.current_primary = lambda: canvas.primary
         return g
 
