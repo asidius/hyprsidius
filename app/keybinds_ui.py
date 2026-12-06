@@ -6,7 +6,7 @@ import os
 from gi.repository import Adw, GLib, Gtk
 
 from core import load_config
-from keybinds import conflicts, current_binds, lua_action, new_entry, norm, same
+from keybinds import conflicts, current_binds, lua_action, new_entry, norm, pretty, same
 
 esc = GLib.markup_escape_text
 
@@ -54,7 +54,7 @@ class BindDialog(Adw.Dialog):
         if self.e["replaces"]:
             what = (bind or {}).get("desc") or self.e["label"] or "Hyprland keybind"
             g.set_title(esc(what))
-            g.set_description(esc(f"Currently {norm(self.e['replaces'])}"))
+            g.set_description(esc(f"Currently {pretty(norm(self.e['replaces']))}"))
         else:
             g.set_title("New keybind")
         self.keys = Adw.EntryRow(title="Keys, for example SUPER + SHIFT + T")
@@ -121,7 +121,7 @@ class BindDialog(Adw.Dialog):
         if found:
             self.warn.set_description("Saving makes yours win and the other stops working, unless you move it.")
         for f in found:
-            row = Adw.ActionRow(title=esc(norm(f["combo"])), subtitle=esc(f["desc"]))
+            row = Adw.ActionRow(title=esc(pretty(norm(f["combo"]))), subtitle=esc(f["desc"]))
             row.add_prefix(Gtk.Image.new_from_icon_name("dialog-warning-symbolic"))
             row.add_suffix(_btn("Turn it off", lambda f=f: self.turn_off(f)))
             row.add_suffix(_btn("Change that one", lambda f=f: self.edit_other(f)))
@@ -181,7 +181,7 @@ def verify(win, e):
     tail = (" · Hyprland reports: " + errs[0]) if errs else ""
     if e["kind"] == "off":
         left = [b for b in binds if same(b["combo"], e["replaces"])]
-        msg = None if not left else f"{e['replaces']} still runs {left[0]['desc']}"
+        msg = None if not left else f"{pretty(e['replaces'])} still runs {left[0]['desc']}"
     else:
         mine = [b for b in binds if same(b["combo"], e["keys"])]
         msg = None if mine else f"Hyprland doesn't list {e['keys']} yet"
@@ -249,7 +249,7 @@ def build_page(win):
     if not binds:
         allg.add(Adw.ActionRow(title="Couldn't read Hyprland's keybinds"))
     for b in sorted(binds, key=lambda b: (b["submap"], norm(b["combo"]))):
-        title = norm(b["combo"]) + (f"  ({b['submap']} submap)" if b["submap"] else "")
+        title = pretty(norm(b["combo"])) + (f"  ({b['submap']} submap)" if b["submap"] else "")
         row = Adw.ActionRow(title=esc(title), subtitle=esc(b["desc"]), activatable=True)
         row.add_suffix(Gtk.Image.new_from_icon_name("go-next-symbolic"))
         mine = next((e for e in entries if e["kind"] != "off" and e["keys"] and same(e["keys"], b["combo"])), None)

@@ -1,6 +1,8 @@
 """Keybinds: read Hyprland's current binds, compare key combos, and turn your changes into Lua."""
 
+import re
 import uuid
+from pathlib import Path
 
 from core import hypr_json, lua_q
 
@@ -46,16 +48,130 @@ def from_hypr(b):
     return norm(" + ".join(mods + [key]))
 
 
+# physical key positions (Hyprland "code:N" = xkb keycode), US-style names; used to show readable keys
+_ROWS = {10: "1234567890-=", 24: "QWERTYUIOP[]", 38: "ASDFGHJKL;'", 52: "ZXCVBNM,./"}
+KEYCODES = {c0 + i: ch for c0, row in _ROWS.items() for i, ch in enumerate(row)}
+KEYCODES.update({9: "Escape", 22: "Backspace", 23: "Tab", 36: "Return", 65: "Space", 49: "`", 51: "\\",
+                 67: "F1", 68: "F2", 69: "F3", 70: "F4", 71: "F5", 72: "F6", 73: "F7", 74: "F8", 75: "F9",
+                 76: "F10", 95: "F11", 96: "F12", 110: "Home", 111: "Up", 112: "Page Up", 113: "Left",
+                 114: "Right", 115: "End", 116: "Down", 117: "Page Down", 118: "Insert", 119: "Delete",
+                 107: "Print", 87: "Num 1", 88: "Num 2", 89: "Num 3", 83: "Num 4", 84: "Num 5", 85: "Num 6",
+                 79: "Num 7", 80: "Num 8", 81: "Num 9", 90: "Num 0"})
+MOD_WORDS = {"SUPER": "Super", "CTRL": "Ctrl", "ALT": "Alt", "SHIFT": "Shift"}
+
+
+def pretty(combo):
+    """'SUPER + ALT + code:10' -> 'Super + Alt + 1'. Display only; the combo itself stays as Hyprland has it."""
+    out = []
+    for p in [x.strip() for x in str(combo).split(" + ") if x.strip()]:
+        m = re.fullmatch(r"code:(\d+)", p, re.I)
+        if m:
+            p = KEYCODES.get(int(m[1]), p)
+        else:
+            p = MOD_WORDS.get(p.upper(), p)
+        out.append(p)
+    return " + ".join(out)
+
+
+DSP_NAMES = {
+    "window.close": "Close window", "window.kill": "Kill window", "window.float": "Float or tile window",
+    "window.fullscreen": "Fullscreen", "window.pseudo": "Pseudotile", "window.pin": "Pin window",
+    "window.move": "Move window", "window.drag": "Drag window", "window.resize": "Resize window",
+    "window.cycle_next": "Next window", "window.toggle_group": "Toggle group", "focus": "Focus",
+    "layout": "Layout", "exec_cmd": "Run", "exit": "Exit Hyprland", "workspace.toggle_special": "Special workspace",
+    "workspace.move": "Move workspace", "float": "Float or tile window", "close": "Close window",
+    "fullscreen": "Fullscreen", "pseudo": "Pseudotile", "pin": "Pin window", "kill": "Kill window",
+    "move": "Move window", "drag": "Drag window", "resize": "Resize window", "exec": "Run",
+}
+
+
 def describe(dispatcher, arg):
     d = str(dispatcher or "")
+    if d.startswith("function"):
+        return "Custom action from your Lua config"
+    # Lua binds: Hyprland only reports "hl.dispatcher(float)" and an internal reference number as the argument
+    m = re.fullmatch(r"hl\.dispatcher\((.*)\)", d)
+    if m or d.startswith("hl."):
+        key = (m[1] if m else d.removeprefix("hl.dsp.")).strip()
+        return DSP_NAMES.get(key, key.replace("_", " ").replace(".", " ") or "Hyprland action")
     name = NAMES.get(d, d.replace("hl.dsp.", "").replace("_", " ") or "Hyprland action")
     arg = str(arg or "").strip()
     return f"{name}: {arg}" if arg else name
 
 
+def _lua_files():
+    from core import HYPR_DIR, RULES_FILE
+    roots = [HYPR_DIR, Path.home() / ".local/share/omarchy/default/hypr", Path("/usr/share/omarchy/default/hypr")]
+    seen = set()
+    for r in roots:
+        try:
+            for f in sorted(r.rglob("*.lua")):
+                if f != RULES_FILE and f not in seen:
+                    seen.add(f)
+                    yield f
+        except OSError:
+            continue
+
+
+_STR = r'"((?:[^"\\]|\\.)*)"'
+
+
+def _friendly(rest):
+    m = re.search(r"(?:exec_cmd|\bX)\s*\(\s*" + _STR, rest)
+    if m:
+        return "Run: " + m[1].replace("\\\\", "\\")
+    m = re.search(r"hl\.dsp\.([a-z_.]+)\(([^)]*)\)", rest)
+    if m:
+        name = DSP_NAMES.get(m[1], m[1].replace("_", " ").replace(".", " "))
+        a = re.findall(r'(?:direction|workspace|mode|action)\s*=\s*"?([\w:+-]+)"?', m[2])
+        if not a and m[2].strip().strip('"'):
+            a = [m[2].strip().strip('"')]
+        a = [x for x in a if x != "toggle"]
+        if m[1] in ("window.fullscreen", "fullscreen"):
+            return {"1": "Maximize window"}.get(a[0] if a else "", "Fullscreen")
+        return f"{name}: {', '.join(a)}" if a else name
+    return ""
+
+
+def source_actions():
+    """What binds do, read from the Lua files (Hyprland itself only says 'hl.dispatcher(x)'). {combo: text}"""
+    out = {}
+    for f in _lua_files():
+        try:
+            text = f.read_text(errors="replace")
+        except OSError:
+            continue
+        vars_ = dict(re.findall(r'\blocal\s+(\w+)\s*=\s*' + _STR, text))
+        for line in text.splitlines():
+            m = re.search(r"(?:hl\.bind|\bB)\s*\(\s*(.+?)\s*,\s*(?:function|hl\.|X\s*\(|NG\.|[\w.]+\s*\()", line)
+            if not m:
+                continue
+            parts, ok = [], True
+            for piece in re.split(r"\s*\.\.\s*", m[1]):
+                piece = piece.strip()
+                lit = re.fullmatch(_STR, piece)
+                if lit:
+                    parts.append(lit[1])
+                elif piece in vars_:
+                    parts.append(vars_[piece])
+                else:
+                    ok = False
+                    break
+            if not ok:
+                continue
+            what = _friendly(line[m.end(1):])
+            if what:
+                out.setdefault(norm("".join(parts)).lower(), what)
+    return out
+
+
 def current_binds():
     """Hyprland's binds right now (yours included, once applied)."""
     out = []
+    try:
+        src = source_actions()
+    except Exception:
+        src = {}
     for b in hypr_json("binds") or []:
         if not isinstance(b, dict):
             continue
@@ -63,7 +179,7 @@ def current_binds():
         if not combo:
             continue
         out.append({"combo": combo, "dispatcher": b.get("dispatcher", ""), "arg": b.get("arg", ""),
-                    "desc": b.get("description") or describe(b.get("dispatcher"), b.get("arg")),
+                    "desc": b.get("description") or src.get(combo.lower()) or describe(b.get("dispatcher"), b.get("arg")),
                     "submap": b.get("submap", "") or "", "mouse": bool(b.get("mouse"))})
     return out
 

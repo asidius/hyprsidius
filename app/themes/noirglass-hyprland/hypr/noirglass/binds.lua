@@ -14,14 +14,14 @@ B(M .. " + J",          function() return hl.dsp.layout("togglesplit") end)
 
 -- focus / move with the arrow keys
 for key, dir in pairs({ Left = "left", Right = "right", Up = "up", Down = "down" }) do
-  B(M .. " + " .. key,             function() return hl.dsp.focus({ direction = dir }) end)
-  B(M .. " + SHIFT + " .. key,     function() return hl.dsp.window.move({ direction = dir }) end)
+  B(M .. " + " .. key,             function() return hl.dsp.focus({ direction = dir }) end, { description = "Focus " .. dir })
+  B(M .. " + SHIFT + " .. key,     function() return hl.dsp.window.move({ direction = dir }) end, { description = "Move window " .. dir })
 end
 
 -- mouse: drag with Super+left button, step through workspaces with Super+wheel
-B(M .. " + mouse:272", function() return hl.dsp.window.drag() end, { mouse = true })
-B(M .. " + mouse_up",   function() return hl.dsp.focus({ workspace = "m-1" }) end)
-B(M .. " + mouse_down", function() return hl.dsp.focus({ workspace = "m+1" }) end)
+B(M .. " + mouse:272", function() return hl.dsp.window.drag() end, { mouse = true, description = "Drag window" })
+B(M .. " + mouse_up",   function() return hl.dsp.focus({ workspace = "m-1" }) end, { description = "Previous workspace" })
+B(M .. " + mouse_down", function() return hl.dsp.focus({ workspace = "m+1" }) end, { description = "Next workspace" })
 
 -- Super+1..0 moves the active window there and follows it (your binds); Super+Shift+1..0 only switches.
 -- Super+G / Super+Shift+G: the gaming workspace.
@@ -32,11 +32,11 @@ for slot = 1, 10 do
   B(M .. " + " .. code,           function()
     hl.dispatch(hl.dsp.window.move({ workspace = ws, follow = false }))
     return hl.dsp.focus({ workspace = ws })
-  end)
-  B(M .. " + SHIFT + " .. code,   function() return hl.dsp.focus({ workspace = ws }) end)
+  end, { description = "Move window to workspace " .. ws .. " and go there" })
+  B(M .. " + SHIFT + " .. code,   function() return hl.dsp.focus({ workspace = ws }) end, { description = "Go to workspace " .. ws })
 end
-B(M .. " + G",         function() return hl.dsp.focus({ workspace = "name:gaming" }) end)
-B(M .. " + SHIFT + G", function() return hl.dsp.window.move({ workspace = "name:gaming" }) end)
+B(M .. " + G",         function() return hl.dsp.focus({ workspace = "name:gaming" }) end, { description = "Go to the gaming workspace" })
+B(M .. " + SHIFT + G", function() return hl.dsp.window.move({ workspace = "name:gaming" }) end, { description = "Move window to the gaming workspace" })
 
 -- apps
 B(M .. " + Return", X("kitty"))
