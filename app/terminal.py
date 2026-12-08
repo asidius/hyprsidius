@@ -514,6 +514,38 @@ def _rgb(c):
     return tuple(int(m[1][i:i + 2], 16) for i in (0, 2, 4)) if m else None
 
 
+WALLPAPER_USED = [None]
+
+
+def _light_tone(path):
+    """The average of the wallpaper's light pixels, when under 4% of it is properly coloured; else None."""
+    import colorsys
+    try:
+        import gi
+        gi.require_version("GdkPixbuf", "2.0")
+        from gi.repository import GdkPixbuf
+        pb = GdkPixbuf.Pixbuf.new_from_file_at_scale(path, 96, 96, True)
+    except Exception:
+        return None
+    px, n, rs = pb.get_pixels(), pb.get_n_channels(), pb.get_rowstride()
+    tot = col = lit = 0
+    acc = [0.0, 0.0, 0.0]
+    for y in range(pb.get_height()):
+        for x in range(pb.get_width()):
+            i = y * rs + x * n
+            r, g, b = px[i] / 255, px[i + 1] / 255, px[i + 2] / 255
+            _, sat, v = colorsys.rgb_to_hsv(r, g, b)
+            tot += 1
+            if sat >= 0.25 and v >= 0.2:
+                col += 1
+            if v > 0.6:
+                lit += 1
+                acc[0] += r; acc[1] += g; acc[2] += b
+    if not tot or col / tot >= 0.04 or lit / tot < 0.02:
+        return None
+    return tuple(round(c / lit * 255) for c in acc)
+
+
 def wallpaper_accents():
     """(accent, second accent) as (r, g, b), from this setup's current wallpaper; None if unreadable."""
     import core
@@ -524,7 +556,13 @@ def wallpaper_accents():
     else:
         import kde
         wp = kde.plasma_wallpaper()
-    pal = core.palette_from_image(wp) if wp else None
+    if not wp:
+        return None
+    low = _light_tone(wp)
+    pal = None if low else core.palette_from_image(wp)
+    WALLPAPER_USED[0] = wp
+    if low:  # an almost colourless wallpaper (dark with cream lines): use its light tone, not stray colour fringes
+        return low, tuple(round(x * 0.78) for x in low)
     if not pal:
         return None
     a, b = _rgb(pal[0]), _rgb(pal[1])
@@ -631,7 +669,7 @@ def sync_colours():
     if not acc:
         return False, "Couldn't read the wallpaper's colours"
     done = [n for n, f in (("fastfetch", fastfetch_apply_colours), ("Starship", starship_apply_colours)) if f(*acc)]
-    return (True, "Recoloured " + " and ".join(done) + " from " + _hex(acc[0]) + " to " + _hex(acc[1])) if done else (False, "Nothing to recolour: no fastfetch config, and the prompt style has no palette")
+    return (True, "Recoloured " + " and ".join(done) + " from " + _hex(acc[0]) + " to " + _hex(acc[1]) + " (" + str(WALLPAPER_USED[0]).rsplit("/", 1)[-1] + ")") if done else (False, "Nothing to recolour: no fastfetch config, and the prompt style has no palette")
 
 
 def restore_colours():
