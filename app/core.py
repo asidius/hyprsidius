@@ -14,7 +14,7 @@ import uuid
 from pathlib import Path
 
 APP_ID = "dev.ptdev.Hyprsidius"
-VERSION = "5.20.0"
+VERSION = "5.20.1"
 CONFIG_VERSION = 3  # bump with a migration in _migrate() whenever the settings format changes
 XDG_CONFIG = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
 RUNTIME = Path(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}")
@@ -641,41 +641,53 @@ def palette_from_image(path):
     except Exception:
         return None
     px, n, rs = pb.get_pixels(), pb.get_n_channels(), pb.get_rowstride()
-    bins = [[0.0, 0.0, 0.0, 0.0] for _ in range(12)]   # weight, r, g, b per hue slice
+    bins = [[0.0, 0.0, 0.0, 0.0] for _ in range(12)]   # pixel count, r, g, b per hue slice
     tot = [0.0, 0.0, 0.0, 0]
+    lit = [0.0, 0.0, 0.0, 0]
     for y in range(pb.get_height()):
         for x in range(pb.get_width()):
             i = y * rs + x * n
             r, g, b = px[i] / 255, px[i + 1] / 255, px[i + 2] / 255
             tot[0] += r; tot[1] += g; tot[2] += b; tot[3] += 1
             h, sat, v = colorsys.rgb_to_hsv(r, g, b)
+            if v > 0.6:
+                lit[0] += r; lit[1] += g; lit[2] += b; lit[3] += 1
             if sat < 0.25 or v < 0.2:
                 continue
-            w = sat * v
-            bn = bins[int(h * 12) % 12]
-            bn[0] += w; bn[1] += r * w; bn[2] += g * w; bn[3] += b * w
+            bn = bins[int(h * 12) % 12]   # count pixels: a few vivid specks must not outvote a large muted area
+            bn[0] += 1; bn[1] += r; bn[2] += g; bn[3] += b
 
     def hexs(r, g, b, a):
         return "rgba(%02x%02x%02x%02x)" % (round(r * 255), round(g * 255), round(b * 255), a)
 
-    def vivid(h, sat, v):
-        return colorsys.hsv_to_rgb(h % 1.0, max(sat, 0.5), max(v, 0.88))
+    def visible(rgb):
+        """The colour itself, only lifted enough to show as a border (hue and saturation kept)."""
+        h, sat, v = colorsys.rgb_to_hsv(*rgb)
+        return colorsys.hsv_to_rgb(h, sat, max(v, 0.72))
 
-    ranked = sorted(range(12), key=lambda k: -bins[k][0])
-    top = [k for k in ranked if bins[k][0] > 0]
+    def shade(rgb, dh=0.04, dv=0.8):
+        h, sat, v = colorsys.rgb_to_hsv(*rgb)
+        return colorsys.hsv_to_rgb((h + dh) % 1.0, sat, v * dv)
+
     n_px = max(tot[3], 1)
     avg = (tot[0] / n_px, tot[1] / n_px, tot[2] / n_px)
-    if top:
-        def hsv_of(k):
-            w, r, g, b = bins[k]
-            return colorsys.rgb_to_hsv(r / w, g / w, b / w)
-        h1, s1, v1 = hsv_of(top[0])
-        far = next((k for k in top[1:] if min(abs(k - top[0]), 12 - abs(k - top[0])) >= 2), None)
-        h2, s2, v2 = hsv_of(far) if far is not None else (h1 + 0.09, s1, v1)
-        a, b = vivid(h1, s1, v1), vivid(h2, s2, v2)
-    else:  # a grey wallpaper: soft white to grey
-        _, _, v = colorsys.rgb_to_hsv(*avg)
-        a, b = colorsys.hsv_to_rgb(0, 0, max(v, 0.85)), colorsys.hsv_to_rgb(0, 0, 0.6)
+    coloured = sum(bn[0] for bn in bins)
+    ranked = sorted(range(12), key=lambda k: -bins[k][0])
+    if coloured / n_px >= 0.04:
+        def mean(k):
+            c, r, g, b = bins[k]
+            return (r / c, g / c, b / c)
+        first = ranked[0]
+        # second: the next most common colour, if it's a real part of the picture; else a shade of the first
+        second = next((k for k in ranked[1:] if bins[k][0] >= bins[first][0] * 0.25
+                       and min(abs(k - first), 12 - abs(k - first)) >= 1), None)
+        a = visible(mean(first))
+        b = visible(mean(second)) if second is not None else shade(a)
+    elif lit[3] / n_px >= 0.02:  # almost colourless (dark with cream or white lines): its light tone
+        a = (lit[0] / lit[3], lit[1] / lit[3], lit[2] / lit[3])
+        b = shade(a, 0.0, 0.78)
+    else:  # dark and grey: soft white to grey
+        a, b = colorsys.hsv_to_rgb(0, 0, 0.85), colorsys.hsv_to_rgb(0, 0, 0.6)
     ih, isat, iv = colorsys.rgb_to_hsv(*avg)
     ina = colorsys.hsv_to_rgb(ih, isat * 0.5, min(max(iv, 0.25), 0.4))
     res = (hexs(*a, 0xee), hexs(*b, 0xee), hexs(*ina, 0xaa))
