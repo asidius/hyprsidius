@@ -32,6 +32,9 @@ def main(argv):
         ok, msg = kde.sync_from_wallpaper()
         print(msg)
         return 0 if ok else 1
+    if cmd == "--myterm-fixup":  # after "My terminal setup" copies its files
+        __import__("myterm").fixup()
+        return 0
     if cmd == "--mangohud-conf":
         ok, msg = __import__("core").write_mangohud_conf()
         print(msg)

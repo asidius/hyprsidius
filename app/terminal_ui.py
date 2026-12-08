@@ -332,8 +332,60 @@ def starship_group(win):
     return g
 
 
+def myterm_group(win):
+    import myterm as M
+    from osdetect import current
+    g = Adw.PreferencesGroup(title="My terminal setup",
+                             description="Your kitty, fish, Starship, fastfetch and btop look, on any PC: SpaceMono "
+                                         "Nerd Font, 80% blurred kitty, Catppuccin powerline prompt, fastfetch boxes. "
+                                         "Your current files are backed up before anything changes.")
+    src = Adw.ActionRow(title="Setup", subtitle=esc(M.describe()), subtitle_lines=0)
+    g.add(src)
+
+    def apply():
+        t = M.apply(current())
+        win.toast(f"Applying in {t}" if t else "No terminal found")
+
+    def save():
+        ok, msg = M.save_from_this_pc()
+        win.toast(msg)
+        src.set_subtitle(esc(M.describe()))
+
+    def do_export():
+        dlg = Gtk.FileDialog(title="Export terminal setup", initial_name="hyprsidius-terminal.tgz")
+
+        def done(d, res):
+            try:
+                f = d.save_finish(res)
+            except GLib.Error:
+                return
+            ok, msg = M.export(f.get_path())
+            win.toast(msg)
+        dlg.save(win, None, done)
+
+    def do_import(path):
+        ok, msg = M.import_file(path)
+        win.toast(msg)
+        src.set_subtitle(esc(M.describe()))
+
+    def undo():
+        ok, msg = M.restore_backup()
+        win.toast(msg + (". Open a new terminal" if ok else ""))
+    row = Gtk.Box(spacing=8, halign=Gtk.Align.END, margin_top=10, margin_bottom=10, margin_start=12, margin_end=12)
+    row.append(_btn("Save this PC's setup", save))
+    row.append(_btn("Export…", do_export))
+    row.append(_btn("Import…", lambda: _choose(win, "Choose a terminal setup file", ["*.tgz", "*.tar.gz"], do_import)))
+    g.add(row)
+    row2 = Gtk.Box(spacing=8, halign=Gtk.Align.END, margin_bottom=10, margin_start=12, margin_end=12)
+    row2.append(_btn("Put my old files back", undo))
+    row2.append(_btn("Apply to this PC", apply, "suggested-action"))
+    g.add(row2)
+    return g
+
+
 def build_page(win, page=None):
     page = page or Adw.PreferencesPage()
+    page.add(myterm_group(win))
     page.add(fastfetch_group(win))
     page.add(starship_group(win))
     return page

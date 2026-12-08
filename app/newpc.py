@@ -13,13 +13,14 @@ STEPS = {  # key: (title, summary)
     "steam": ("Steam and graphics libraries", "Steam, 32-bit Vulkan and your GPU's drivers from the official repos"),
     "proton": ("Proton-CachyOS", "Plus ProtonPlus to manage other versions"),
     "mangohud": ("MangoHud config", "Your overlay layout, aimed at the discrete GPU"),
+    "terminal": ("Your terminal setup", "kitty, fish, Starship and fastfetch the way you have them. After Noir Glass, so yours wins"),
     "noirglass": ("Noir Glass for KDE", "Theme, panels, lock and login screen. Last, because it needs a logout"),
 }
 PLAN = {
-    O.OMARCHY: ["tweaks", "steam", "proton", "mangohud"],
-    O.CACHY_HYPR: ["steam", "proton", "mangohud"],
-    O.CACHY_KDE: ["apps", "steam", "proton", "mangohud", "noirglass"],
-    O.BAZZITE: ["apps", "proton", "mangohud", "noirglass"],
+    O.OMARCHY: ["tweaks", "steam", "proton", "mangohud", "terminal"],
+    O.CACHY_HYPR: ["steam", "proton", "mangohud", "terminal"],
+    O.CACHY_KDE: ["apps", "steam", "proton", "mangohud", "noirglass", "terminal"],
+    O.BAZZITE: ["apps", "proton", "mangohud", "noirglass", "terminal"],
 }
 
 
@@ -74,6 +75,11 @@ def build_script(os_key, keys):
             out.append(f"{{ {cmd}; }} || warn 'Proton-CachyOS failed'")
         elif k == "mangohud":
             out.append(f"{hs} --mangohud-conf || warn 'MangoHud config failed'")
+        elif k == "terminal":
+            import myterm
+            p = cache / "my-terminal.sh"
+            p.write_text(myterm.apply_script(os_key))
+            out.append(f"bash {shlex.quote(str(p))} || warn 'terminal setup reported problems'")
         elif k == "noirglass":
             out.append(f"(cd {shlex.quote(str(kde.theme_dir(os_key)))} && bash ./install.sh) || warn 'Noir Glass reported problems'")
     tail = ["echo",
