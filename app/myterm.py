@@ -1,6 +1,5 @@
 """'My terminal setup': your kitty, fish, Starship, fastfetch and btop look, saved from one PC and applied on
-any other (Omarchy, CachyOS, Bazzite). The configs that ship with Hyprsidius are PT Dev's own; logos and
-pictures aren't in the public repo, so 'Save this PC's setup' (or an exported file) carries those."""
+any other (Omarchy, CachyOS, Bazzite). The setup that ships with Hyprsidius is PT Dev's own, logos included."""
 
 import shlex
 import shutil
@@ -32,7 +31,7 @@ def describe():
         except OSError:
             when = "earlier"
         return f"Saved from a PC on {when} (includes your logos and pictures)"
-    return "Your setup as built into Hyprsidius (no logo pictures: save or import to bring those)"
+    return "Your setup as built into Hyprsidius, logos included"
 
 
 def _copy_tree(src, dst):
