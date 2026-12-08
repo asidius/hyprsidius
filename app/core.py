@@ -14,7 +14,7 @@ import uuid
 from pathlib import Path
 
 APP_ID = "dev.ptdev.Hyprsidius"
-VERSION = "5.16.2"
+VERSION = "5.16.3"
 CONFIG_VERSION = 3  # bump with a migration in _migrate() whenever the settings format changes
 XDG_CONFIG = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
 RUNTIME = Path(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}")
@@ -2031,7 +2031,13 @@ def import_bundle(path):
         raise ValueError("That isn't a Hyprsidius export file")
     backup_config("before-import")
     CONFIG_FILE.parent.mkdir(parents=True, exist_ok=True)
-    _write_json(CONFIG_FILE, data["settings"])
+    here = load_config()
+    incoming = dict(data["settings"])
+    # these belong to this PC, not the file: which pages to show, and switches that need a helper or
+    # background job set up on this machine (turn them on again here if you want them)
+    for k in ("os_override", "usb_replug_login"):
+        incoming[k] = here.get(k, "" if k == "os_override" else False)
+    _write_json(CONFIG_FILE, incoming)
     cfg = load_config()  # converts settings from older versions
     save_config(cfg)
     summary = {"rules": len(cfg["rules"]), "scenes": len(cfg["scenes"]), "keybinds": len(cfg["keybinds"]),
@@ -2060,4 +2066,18 @@ def import_bundle(path):
         (XDG_CONFIG / "xdg-terminals.list").write_text("\n".join(data["terminals"]) + "\n")
     if cfg.get("idle", {}).get("managed"):
         write_idle(cfg)
+    try:  # put this PC in line with what was imported
+        import osdetect
+        if osdetect.current(cfg) in osdetect.KDE:
+            import kde
+            import usbreplug
+            b = cfg.get("kde_borders") or {}
+            if b:
+                kde.apply_borders({**kde.BORDER_DEFAULTS, **b})
+                kde.set_follow_wallpaper(bool(b.get("follow_wallpaper")))
+            usbreplug.set_kde_shortcut(cfg.get("usb_replug_key") or None)
+        elif RULES_FILE.exists():
+            sync_rules(cfg)
+    except Exception:
+        pass
     return summary
