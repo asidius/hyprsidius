@@ -14,7 +14,7 @@ import uuid
 from pathlib import Path
 
 APP_ID = "dev.ptdev.Hyprsidius"
-VERSION = "5.18.2"
+VERSION = "5.18.3"
 CONFIG_VERSION = 3  # bump with a migration in _migrate() whenever the settings format changes
 XDG_CONFIG = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
 RUNTIME = Path(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}")
@@ -1693,6 +1693,8 @@ def tidy_workspaces(cfg=None, back=None):
         if name in known or name.startswith("special") or w.get("id", 0) <= 0 or mon not in homes:
             continue
         stray_ids[w["id"]] = mon
+    if not stray_ids:  # the usual case: nothing to move, so skip the window list (this runs every second)
+        return 0
     for c in hypr_json("clients") or []:
         mon = stray_ids.get((c.get("workspace") or {}).get("id"))
         if mon and c.get("mapped", True):
