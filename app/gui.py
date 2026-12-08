@@ -2435,10 +2435,8 @@ def glass_css(a):
 
 
 def omarchy_css():
-    """Omarchy draws square windows. Hyprsidius keeps libadwaita's rounded look there, and asks Hyprland to
-    round its own window too (see build_lua), so it doesn't look boxy."""
-    return ("window, window.background, window.csd, window.solid-csd { border-radius: 12px; }\n"
-            ".card, list.boxed-list, .boxed-list { border-radius: 12px; }\n")
+    """Rounded corners inside the app on Omarchy (cards, lists, buttons). The window itself is left to Hyprland."""
+    return ".card, list.boxed-list, .boxed-list { border-radius: 12px; }\n"
 
 
 def apply_omarchy_style():

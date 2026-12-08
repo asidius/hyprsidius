@@ -14,7 +14,7 @@ import uuid
 from pathlib import Path
 
 APP_ID = "dev.ptdev.Hyprsidius"
-VERSION = "5.13.2"
+VERSION = "5.13.3"
 CONFIG_VERSION = 3  # bump with a migration in _migrate() whenever the settings format changes
 XDG_CONFIG = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
 RUNTIME = Path(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}")
@@ -756,12 +756,6 @@ def build_lua(cfg, profile=None):
         # Hyprland makes one workspace per monitor before rules apply; move them where they belong
         out.append(f'pcall(hl.on, "hyprland.start", function() hl.exec_cmd({lua_q(command("--place-workspaces", "--login"))}) end)')
         out.append("")
-    # Omarchy squares every window; keep Hyprsidius's own window rounded
-    if is_omarchy():
-        out += ["-- Hyprsidius's window keeps rounded corners",
-                f'pcall(hl.window_rule, {{ name = "hyprsidius-self-rounding", match = {{ class = "^{APP_ID.replace(".", "\\.")}$" }}, '
-                'rounding = 12 })', ""]
-
     # replug USB once after login (USB audio dongles that come up quiet); the helper skips a second run
     if cfg.get("usb_replug_login") and Path("/usr/local/lib/hyprsidius/usb-replug.sh").exists():
         secs = int(cfg.get("usb_replug_seconds", 3))
