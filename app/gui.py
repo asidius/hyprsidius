@@ -588,6 +588,10 @@ class Window(Adw.ApplicationWindow):
         title.append(name)
         header.set_title_widget(title)
         header.pack_start(button("", self.refresh_all, "flat", "view-refresh-symbolic", "Refresh"))
+        self.os_btn = Gtk.Button(tooltip_text="Which setup's pages to show. Click to switch")
+        self.os_btn.add_css_class("flat")
+        self.os_btn.connect("clicked", lambda *_: self.pick_setup())
+        header.pack_end(self.os_btn)
         view = Adw.ToolbarView()
         view.add_top_bar(header)
         self.banner = Adw.Banner(button_label="Update")
@@ -637,6 +641,7 @@ class Window(Adw.ApplicationWindow):
                          ("tweaks", "Tweaks", lambda: SU.build_tweaks(self)),
                          ("system", "System", lambda: SU.build_system(self))]
         self.set_title(f"Hyprsidius · {osdetect.LABELS[self.os]}")
+        self.os_btn.set_label(osdetect.LABELS[self.os] + ("  (manual)" if osdetect.overridden(self.cfg) else ""))
         for key, title, builder in sections:
             holder = Adw.Bin()
             self.stack.add_titled(holder, key, title)
@@ -650,6 +655,33 @@ class Window(Adw.ApplicationWindow):
         GLib.timeout_add_seconds(3, lambda: self.sync_switches() or True)
         self.check_updates(quiet=True)
         self.watch_windows()
+
+    # ---- which setup (OS) the pages are for
+    def pick_setup(self):
+        import osdetect as O
+        det, sure, why = O.detect()
+        d = Adw.AlertDialog(heading="Show pages for",
+                            body=f"Detected: {O.LABELS[det]} ({why}).\nPicking another setup shows its pages so you "
+                                 "can look around. Running its installers or tweaks on the wrong system can change "
+                                 "or break things. Hyprsidius restarts to switch.")
+        d.add_response("cancel", "Cancel")
+        for k in O.ORDER:
+            d.add_response(k, O.LABELS[k] + (" (detected)" if k == det else ""))
+            if k == det:
+                d.set_response_appearance(k, Adw.ResponseAppearance.SUGGESTED)
+        d.set_close_response("cancel")
+
+        def done(dlg, res):
+            r = dlg.choose_finish(res)
+            if r in ("cancel", None) or r == self.os:
+                return
+            from core import relaunch
+            c = load_config()
+            c["os_override"] = "" if r == det else r
+            save_config(c)
+            relaunch()
+            self.get_application().quit()
+        d.choose(self, None, done)
 
     # ---- updates
     def check_updates(self, quiet=False):
