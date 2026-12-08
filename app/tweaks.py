@@ -111,11 +111,11 @@ if [ "$STOP_PKGS" = 0 ]; then
   PAC -S --needed --noconfirm scx-scheds scx-tools && ok "scx-scheds, scx-tools" || warn "scx packages failed"
   sudo mkdir -p /etc/scx_loader
   if [ "$HS_SCHED" = lavd ]; then
-    printf 'default_sched = "scx_lavd"\ndefault_mode = "Auto"\n\n[scheds.scx_lavd]\nauto_mode = ["--autopower"]\ngaming_mode = ["--performance"]\n' \
+    printf '# hyprsidius-tweaks\ndefault_sched = "scx_lavd"\ndefault_mode = "Auto"\n\n[scheds.scx_lavd]\nauto_mode = ["--autopower"]\ngaming_mode = ["--performance"]\n' \
       | sudo tee /etc/scx_loader/config.toml >/dev/null
     ok "scx_lavd runs all the time"
   else
-    printf '# No default scheduler: BORE, like stock CachyOS. game-performance can still switch modes.\ndefault_mode = "Auto"\n\n[scheds.scx_lavd]\nauto_mode = ["--autopower"]\ngaming_mode = ["--performance"]\n' \
+    printf '# hyprsidius-tweaks\n# No default scheduler: BORE, like stock CachyOS. game-performance can still switch modes.\ndefault_mode = "Auto"\n\n[scheds.scx_lavd]\nauto_mode = ["--autopower"]\ngaming_mode = ["--performance"]\n' \
       | sudo tee /etc/scx_loader/config.toml >/dev/null
     ok "no default scheduler (BORE)"
   fi
@@ -141,7 +141,7 @@ if swapon --show=NAME --noheadings | grep -q zram; then
 elif [ "$STOP_PKGS" = 0 ]; then
   PAC -S --needed --noconfirm zram-generator >/dev/null && ok "zram-generator"
   if [ ! -f /usr/lib/systemd/zram-generator.conf ] && [ ! -f /etc/systemd/zram-generator.conf ]; then
-    printf '[zram0]\ncompression-algorithm = zstd\nzram-size = ram\nswap-priority = 100\nfs-type = swap\n' \
+    printf '# hyprsidius-tweaks\n[zram0]\ncompression-algorithm = zstd\nzram-size = ram\nswap-priority = 100\nfs-type = swap\n' \
       | sudo tee /etc/systemd/zram-generator.conf >/dev/null
   fi
   sudo systemctl daemon-reload
@@ -204,5 +204,82 @@ def run(selected, sched="none"):
     from core import run_in_terminal
     p = script_path()
     p.write_text(build_script(selected, sched))
+    p.chmod(0o755)
+    return run_in_terminal(f"bash {shlex.quote(str(p))}; echo; read -r -p 'Press Enter to close. ' _")
+
+
+UNDO = r"""#!/usr/bin/env bash
+# Hyprsidius: undo the Omarchy tweaks (the guide's rollback, without kernel steps).
+set -uo pipefail
+LOG="$HOME/.cache/hyprsidius/tweaks-undo-$(date +%Y%m%d-%H%M%S).log"
+mkdir -p "$(dirname "$LOG")"
+exec > >(tee -a "$LOG") 2>&1
+say(){ printf '\n\033[1;97m:: %s\033[0m\n' "$*"; }
+ok(){ printf '\033[1;32m  ok\033[0m %s\n' "$*"; }
+warn(){ printf '\033[1;33m  !!\033[0m %s\n' "$*"; }
+PAC(){ sudo env OMARCHY_ALLOW_DIRECT_PACMAN=1 pacman "$@"; }
+answer_yes(){ yes 2>/dev/null | head -n 400 | "$@"; local rc=${PIPESTATUS[2]}; return "$rc"; }
+echo "Undo Hyprsidius tweaks. Enter your password once."
+sudo -v || { echo "No password given. Nothing was changed."; exit 1; }
+( while kill -0 $$ 2>/dev/null; do sudo -n true 2>/dev/null; sleep 45; done ) &
+command -v snapper >/dev/null && sudo snapper -c root create -d "hyprsidius before undo $(date +%F)" >/dev/null && ok "snapshot made"
+
+say "Scheduler"
+sudo systemctl disable --now scx_loader.service >/dev/null 2>&1 && ok "scx_loader off (back to BORE)"
+grep -q hyprsidius-tweaks /etc/scx_loader/config.toml 2>/dev/null && sudo rm -f /etc/scx_loader/config.toml
+
+say "Shader cache"
+f="$HOME/.config/environment.d/gaming.conf"
+[ -f "$f" ] && sed -i '/^MESA_SHADER_CACHE_MAX_SIZE=12G$/d' "$f" && ok "removed"
+[ -f "$f" ] && [ ! -s "$f" ] && rm -f "$f"
+
+say "zram and zswap"
+sudo rm -f /etc/tmpfiles.d/hyprsidius-zswap.conf && ok "zswap setting removed (default again after reboot)"
+if grep -q hyprsidius-tweaks /etc/systemd/zram-generator.conf 2>/dev/null; then
+  sudo rm -f /etc/systemd/zram-generator.conf && sudo systemctl daemon-reload && ok "zram config removed (gone after reboot)"
+fi
+
+say "VRR and tearing"
+f="$HOME/.config/hypr/looknfeel.lua"
+if [ -f "$f" ] && grep -q hyprsidius-tweaks-vrr "$f"; then
+  python3 - "$f" <<'PY'
+import re, sys
+p = sys.argv[1]; t = open(p).read()
+t = re.sub(r"\n*-- hyprsidius-tweaks-vrr:.*?\n\}\)\n", "\n", t, flags=re.S)
+open(p, "w").write(t)
+PY
+  ok "removed from looknfeel.lua"
+fi
+
+say "Services"
+sudo systemctl disable --now ananicy-cpp >/dev/null 2>&1 && ok "ananicy-cpp off"
+"""
+
+UNDO_REPOS = r"""
+say "CachyOS repos (back to Arch builds)"
+if grep -q '^\[cachyos' /etc/pacman.conf; then
+  tmp=$(mktemp -d)
+  if (cd "$tmp" && curl -fsSLO https://mirror.cachyos.org/cachyos-repo.tar.xz && tar xf cachyos-repo.tar.xz \
+      && cd cachyos-repo && answer_yes sudo env OMARCHY_ALLOW_DIRECT_PACMAN=1 ./cachyos-repo.sh --remove); then
+    ok "repos removed"
+    answer_yes PAC -Syuu && ok "packages back to Arch builds" || warn "downgrade stopped: run 'omarchy update'"
+    command -v omarchy-migrate >/dev/null && omarchy-migrate
+  else warn "removing the repos failed"; fi
+  rm -rf "$tmp"
+else ok "not added"; fi
+"""
+
+UNDO_TAIL = r"""
+echo
+echo "Installed packages (cachyos-settings, gaming-meta, ...) stay; remove them with pacman if you want."
+echo "Reboot to finish. Log: $LOG"
+"""
+
+
+def run_undo(remove_repos=False):
+    from core import run_in_terminal
+    p = Path.home() / ".cache" / "hyprsidius" / "omarchy-tweaks-undo.sh"
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(UNDO + (UNDO_REPOS if remove_repos else "") + UNDO_TAIL)
     p.chmod(0o755)
     return run_in_terminal(f"bash {shlex.quote(str(p))}; echo; read -r -p 'Press Enter to close. ' _")

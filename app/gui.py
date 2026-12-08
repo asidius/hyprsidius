@@ -635,8 +635,7 @@ class Window(Adw.ApplicationWindow):
         else:  # KDE Plasma: CachyOS KDE or Bazzite
             sections = [("noirglass", "Noir Glass", lambda: SU.build_noirglass(self)),
                         ("kdeapps", "Apps", lambda: SU.build_kde_apps(self))]
-            if self.os == osdetect.CACHY_KDE:
-                sections.append(("gaming", "Gaming", self.build_gaming))
+            sections.append(("gaming", "Gaming", self.build_gaming))
             sections += [("terminal", "Terminal", self.build_terminal),
                          ("tweaks", "Tweaks", lambda: SU.build_tweaks(self)),
                          ("system", "System", lambda: SU.build_system(self))]
@@ -1102,8 +1101,11 @@ class Window(Adw.ApplicationWindow):
         return build_page(self)
 
     def build_gaming(self):
+        import gaming_ui
+        import osdetect
         from core import GAMING_APPS, gpu_vendor, multilib_enabled
         page = Adw.PreferencesPage()
+        pacman_os = osdetect.current() != osdetect.BAZZITE  # Bazzite ships Steam and the gaming stack itself
         gpu = gpu_vendor()
         g = Adw.PreferencesGroup(
             title="Gaming packages",
@@ -1135,7 +1137,9 @@ class Window(Adw.ApplicationWindow):
         btn.connect("clicked", lambda *_: install())
         for a in GAMING_APPS:
             g.add(self.simple_app_row(a, picks, changed))
-        page.add(g)
+        if pacman_os:
+            page.add(g)
+        gaming_ui.build_groups(self, page)
         from core import MANGOHUD_CONF, write_mangohud_conf
         mg = Adw.PreferencesGroup(title="MangoHud settings",
                                   description="Creates ~/.config/MangoHud/MangoHud.conf with your overlay layout: "
@@ -1172,7 +1176,7 @@ class Window(Adw.ApplicationWindow):
         mstate()
         mg.add(mrow)
         page.add(mg)
-        if not multilib_enabled():
+        if pacman_os and not multilib_enabled():
             w = Adw.PreferencesGroup()
             row = Adw.ActionRow(title="The multilib repository is off",
                                 subtitle="Steam and 32-bit libraries come from it. Uncomment [multilib] and its "

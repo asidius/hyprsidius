@@ -32,9 +32,21 @@ def main(argv):
         ok, msg = kde.sync_from_wallpaper()
         print(msg)
         return 0 if ok else 1
-    if cmd == "--usb-replug":
+    if cmd == "--mangohud-conf":
+        ok, msg = __import__("core").write_mangohud_conf()
+        print(msg)
+        return 0 if ok else 1
+    if cmd == "--usb-replug-login":  # autostart: wait a moment, then replug once
+        import time
         import usbreplug
-        ok, msg = usbreplug.replug(int(args[0]) if args else 3)
+        time.sleep(int(args[0]) if args else 6)
+        import core
+        usbreplug.replug(int(core.load_config().get("usb_replug_seconds", 3)))
+        return 0
+    if cmd == "--usb-replug":
+        import core
+        import usbreplug
+        ok, msg = usbreplug.replug(int(args[0]) if args else int(core.load_config().get("usb_replug_seconds", 3)))
         print(msg)
         return 0 if ok else 1
     if cmd == "--tray":

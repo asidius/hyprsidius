@@ -1,6 +1,6 @@
 """Pages that depend on the setup: Tweaks, System (all), Noir Glass and Apps (KDE)."""
 
-from gi.repository import Adw, Gdk, GLib, Gtk
+from gi.repository import Adw, Gdk, Gio, GLib, Gtk
 
 import osdetect as O
 
@@ -107,6 +107,30 @@ def build_tweaks(win):
     g2 = Adw.PreferencesGroup()
     g2.add(_bar(_btn("Copy launch option", copy), _btn("Run selected tweaks", run, "suggested-action")))
     page.add(g2)
+
+    ug = Adw.PreferencesGroup(title="Undo",
+                              description="Turns the scheduler, zram, zswap, shader cache, VRR and ananicy changes "
+                                          "back. Installed packages stay. Takes a snapshot first.")
+    page.add(ug)
+    repos = _switch("Also remove the CachyOS repos", False,
+                    "Goes back to Arch builds of every package (a big download, like the first run)")
+    ug.add(repos)
+
+    def undo():
+        d = Adw.AlertDialog(heading="Undo the tweaks?",
+                            body="Runs in a terminal and asks for your password once." +
+                                 ("\nThe CachyOS repos are removed too and packages go back to Arch builds."
+                                  if repos.get_active() else ""))
+        d.add_response("cancel", "Cancel")
+        d.add_response("undo", "Undo tweaks")
+        d.set_response_appearance("undo", Adw.ResponseAppearance.DESTRUCTIVE)
+
+        def done(dlg, res):
+            if dlg.choose_finish(res) == "undo":
+                t = T.run_undo(repos.get_active())
+                win.toast(f"Undoing in {t}" if t else "No terminal found")
+        d.choose(win, None, done)
+    ug.add(_bar(_btn("Undo tweaks", undo, "destructive-action")))
     return page
 
 
@@ -116,6 +140,33 @@ def build_system(win):
     from core import VERSION, load_config, save_config
     page = Adw.PreferencesPage()
     cfg = load_config()
+    os_key = O.current(cfg)
+
+    # set up this PC
+    import newpc
+    ng = Adw.PreferencesGroup(title="Set up this PC",
+                              description=f"Everything Hyprsidius installs for {O.LABELS[os_key]}, in the right "
+                                          "order, in one terminal with one password prompt. Steps already done are skipped.")
+    page.add(ng)
+    nchecks = {}
+    for key, title, summary in newpc.steps_for(os_key):
+        r = Adw.ActionRow(title=esc(title), subtitle=esc(summary))
+        c = Gtk.CheckButton(active=True, valign=Gtk.Align.CENTER)
+        r.add_prefix(c)
+        r.set_activatable_widget(c)
+        nchecks[key] = c
+        ng.add(r)
+
+    def setup_pc():
+        keys = {k for k, c in nchecks.items() if c.get_active()}
+        if not keys:
+            return win.toast("Nothing ticked")
+        if O.overridden(cfg):
+            return win.toast(f"Pages are set to {O.LABELS[os_key]} by hand. Switch back to the detected setup first")
+        t = newpc.run(os_key, keys)
+        win._job = True
+        win.toast(f"Setting up in {t}. Enter your password there." if t else "No terminal found")
+    ng.add(_bar(_btn("Set up this PC", setup_pc, "suggested-action")))
 
     # USB replug
     g = Adw.PreferencesGroup(title="Replug USB",
@@ -133,10 +184,40 @@ def build_system(win):
         c = load_config()
         c["usb_replug_seconds"] = int(secs.get_value())
         save_config(c)
-        ok, msg = U.replug(int(secs.get_value()))
+        ok, msg = U.replug(int(secs.get_value()), keys[method.get_selected()], audio.get_active())
         win.toast(msg)
+    method = Adw.ComboRow(title="How", model=Gtk.StringList.new([l for _k, l in U.METHODS]))
+    keys = [k for k, _l in U.METHODS]
+    method.set_selected(keys.index(cfg.get("usb_replug_method", "auto")) if cfg.get("usb_replug_method", "auto") in keys else 0)
+    g.add(method)
+    audio = _switch("Restart the audio system afterwards", cfg.get("usb_replug_audio", True),
+                    "Restarts PipeWire and WirePlumber so the dongle starts fresh. Your volume is kept")
+    g.add(audio)
+
+    def save_opts(*_):
+        c = load_config()
+        c["usb_replug_method"] = keys[method.get_selected()]
+        c["usb_replug_audio"] = audio.get_active()
+        c["usb_replug_seconds"] = int(secs.get_value())
+        save_config(c)
+    for w, sig in ((method, "notify::selected"), (audio, "notify::active"), (secs, "notify::value")):
+        w.connect(sig, save_opts)
+    if not U.uhubctl_installed():
+        ur = Adw.ActionRow(title="uhubctl isn't installed",
+                           subtitle="Without it Hyprsidius can't cut a port's power, which is the closest thing to "
+                                    "pulling the plug. Resetting the controllers is used instead", subtitle_lines=0)
+        ur.add_prefix(Gtk.Image.new_from_icon_name("dialog-information-symbolic"))
+        cmd = U.uhubctl_script()
+
+        def get_uhub():
+            from core import run_in_terminal
+            t = run_in_terminal(f"{cmd}; echo; read -r -p 'Press Enter to close. ' _")
+            win.toast(f"Installing in {t}" if t else "No terminal found")
+        if cmd:
+            ur.add_suffix(_btn("Install", get_uhub))
+        g.add(ur)
     run_row = Adw.ActionRow(title="Replug now",
-                            subtitle="No password" if U.helper_installed() else "Asks for your password")
+                            subtitle="No password" if U.helper_current() else "Asks for your password")
     run_row.add_suffix(_btn("Replug USB", now, "suggested-action"))
     g.add(run_row)
     auto = _switch("Replug after every login", U.autostart_on(),
@@ -160,9 +241,30 @@ def build_system(win):
             state["busy"] = True
             auto.set_active(False)
             state["busy"] = False
-        run_row.set_subtitle("No password" if U.helper_installed() else "Asks for your password")
+        run_row.set_subtitle("No password" if U.helper_current() else "Asks for your password")
     auto.connect("notify::active", on_auto)
     g.add(auto)
+
+    key_row = Adw.EntryRow(title="Keyboard shortcut (empty for none)", show_apply_button=True)
+    key_row.set_text(cfg.get("usb_replug_key", ""))
+
+    def set_key(*_):
+        k = " + ".join(p.strip().upper() if len(p.strip()) == 1 else p.strip().upper()
+                       for p in key_row.get_text().split("+") if p.strip())
+        key_row.set_text(k)
+        c = load_config()
+        c["usb_replug_key"] = k
+        save_config(c)
+        if os_key in O.HYPRLAND:
+            from core import RULES_FILE, sync_rules
+            if RULES_FILE.exists():
+                sync_rules(c)
+                return win.toast(f"Replug USB on {k}" if k else "Shortcut removed")
+            return win.toast("Saved. Turn on Hyprland integration in Settings for it to work")
+        U.set_kde_shortcut(k or None)
+        win.toast((f"Replug USB on {U.kde_key(k)}" if k else "Shortcut removed") + ". Active after your next login")
+    key_row.connect("apply", set_key)
+    g.add(key_row)
 
     # which OS
     det, sure, why = O.detect()
@@ -208,10 +310,31 @@ def build_system(win):
     pick.connect("notify::selected", refresh)
     refresh()
 
-    # updates (KDE has no Settings page)
+    # updates and tray (KDE has no Settings page)
     if O.current(cfg) in O.KDE:
+        from core import XDG_CONFIG, start_tray, stop_tray, tray_alive
         ug = Adw.PreferencesGroup(title="Hyprsidius")
         page.add(ug)
+        auto_tray = XDG_CONFIG / "autostart" / "hyprsidius-tray.desktop"
+        tray = _switch("Tray icon", bool(tray_alive()) or auto_tray.exists(),
+                       "In the system tray, and started when you log in")
+
+        def on_tray(*_):
+            from pathlib import Path as P
+            c = load_config()
+            c["tray"] = tray.get_active()
+            save_config(c)
+            if tray.get_active():
+                auto_tray.parent.mkdir(parents=True, exist_ok=True)
+                auto_tray.write_text("[Desktop Entry]\nType=Application\nName=Hyprsidius tray\n"
+                                     f"Exec={P.home() / '.local/bin/hyprsidius'} --tray\nIcon=hyprsidius\n"
+                                     "NoDisplay=true\nX-GNOME-Autostart-enabled=true\n")
+                start_tray()
+            else:
+                auto_tray.unlink(missing_ok=True)
+                stop_tray()
+        tray.connect("notify::active", on_tray)
+        ug.add(tray)
         r = Adw.ActionRow(title=f"Version {VERSION}", subtitle="Your settings are kept when you update")
         r.add_suffix(_btn("Check for updates", lambda: win.check_updates()))
         ug.add(r)
@@ -239,7 +362,8 @@ def build_noirglass(win):
     cur = O.current()
     ed = "Bazzite" if cur == O.BAZZITE else "CachyOS KDE"
     inst = K.noirglass_installed()
-    g = Adw.PreferencesGroup(title=f"Noir Glass 1.6.6 · {ed} edition",
+    ver = K.theme_version(K.theme_dir(cur))
+    g = Adw.PreferencesGroup(title=f"Noir Glass {ver} · {ed} edition",
                              description="Monochrome frosted-glass rice for KDE Plasma 6: colours, Kvantum style, "
                                          "frosted titlebars, Better Blur DX, rounded corners with outlines, panels, "
                                          "lock and login screen, kitty, fish, Starship, fastfetch.")
@@ -267,6 +391,36 @@ def build_noirglass(win):
     def remove():
         t = K.uninstall_noirglass(cur)
         win.toast(f"Removing in {t}" if t else "No terminal found")
+    def load_zip():
+        dlg = Gtk.FileDialog(title="Choose a Noir Glass zip")
+        f = Gtk.FileFilter(name="Zip files")
+        f.add_pattern("*.zip")
+        store = Gio.ListStore.new(Gtk.FileFilter)
+        store.append(f)
+        dlg.set_filters(store)
+
+        def done(d, res):
+            try:
+                file = d.open_finish(res)
+            except GLib.Error:
+                return
+            ok, msg = K.import_zip(file.get_path(), cur)
+            win.toast(msg)
+            if ok:
+                win.rebuild("noirglass")
+        dlg.open(win, None, done)
+
+    def bundled():
+        K.drop_import(cur)
+        win.toast("Back to the bundled version")
+        win.rebuild("noirglass")
+    imported = K.USER_THEMES in K.theme_dir(cur).parents
+    zr = Adw.ActionRow(title="Theme version", subtitle=esc(
+        f"{ver}, loaded from your zip" if imported else f"{ver}, bundled with Hyprsidius. Load a newer zip when you have one"))
+    zr.add_suffix(_btn("Load zip…", load_zip))
+    if imported:
+        zr.add_suffix(_btn("Use bundled", bundled))
+    g.add(zr)
     bar = [_btn("Remove", remove)] if inst else []
     g.add(_bar(*bar, _btn("Reinstall" if inst else "Install", install, "suggested-action")))
 

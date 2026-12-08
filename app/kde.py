@@ -15,8 +15,63 @@ R = "Round-Corners"
 
 
 # ---------------------------------------------------------------- Noir Glass
+USER_THEMES = DATA / "hyprsidius" / "user-themes"   # newer Noir Glass zips you load; they win over the bundled one
+
+
+def _edition(os_key):
+    return "noirglass-kde-bazzite" if os_key == BAZZITE else "noirglass-kde-cachy"
+
+
 def theme_dir(os_key):
-    return THEMES_DIR / ("noirglass-kde-bazzite" if os_key == BAZZITE else "noirglass-kde-cachy")
+    mine = USER_THEMES / _edition(os_key)
+    return mine if (mine / "install.sh").exists() else THEMES_DIR / _edition(os_key)
+
+
+def theme_version(d):
+    try:
+        m = re.search(r"Noir Glass v?([0-9][0-9.]*)", (Path(d) / "README.md").read_text(errors="replace"))
+        return m[1] if m else "?"
+    except OSError:
+        return "?"
+
+
+def import_zip(path, os_key):
+    """Use a Noir Glass zip you downloaded instead of the bundled version. Returns (ok, message)."""
+    import tempfile
+    import zipfile
+    try:
+        z = zipfile.ZipFile(path)
+    except (OSError, zipfile.BadZipFile):
+        return False, "Not a zip file"
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp).resolve()
+        for m in z.infolist():
+            dest = (root / m.filename).resolve()
+            if root not in dest.parents and dest != root:
+                return False, "The zip has unsafe paths; not used"
+        z.extractall(root)
+        inst = sorted(root.rglob("install.sh"), key=lambda p: len(p.parts))
+        if not inst or not (inst[0].parent / "kde").is_dir():
+            return False, "That zip isn't a Noir Glass KDE theme (no install.sh and kde folder)"
+        src = inst[0].parent
+        baz = (src / "bash").is_dir() or "Bazzite" in (src / "install.sh").read_text(errors="replace")[:400]
+        if baz != (os_key == BAZZITE):
+            return False, ("That's the Bazzite edition" if baz else "That's the CachyOS edition") + \
+                ", but this PC needs the other one"
+        dst = USER_THEMES / _edition(os_key)
+        if dst.exists():
+            shutil.rmtree(dst)
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copytree(src, dst)
+        for f in list(dst.glob("*.sh")) + list(dst.glob("bin/*")):
+            f.chmod(0o755)
+    return True, f"Noir Glass {theme_version(dst)} loaded. Press Install to use it"
+
+
+def drop_import(os_key):
+    d = USER_THEMES / _edition(os_key)
+    if d.exists():
+        shutil.rmtree(d)
 
 
 def noirglass_installed():

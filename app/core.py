@@ -14,7 +14,7 @@ import uuid
 from pathlib import Path
 
 APP_ID = "dev.ptdev.Hyprsidius"
-VERSION = "5.13.3"
+VERSION = "5.14.0"
 CONFIG_VERSION = 3  # bump with a migration in _migrate() whenever the settings format changes
 XDG_CONFIG = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
 RUNTIME = Path(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}")
@@ -760,8 +760,15 @@ def build_lua(cfg, profile=None):
     if cfg.get("usb_replug_login") and Path("/usr/local/lib/hyprsidius/usb-replug.sh").exists():
         secs = int(cfg.get("usb_replug_seconds", 3))
         out += ["-- Replug USB after login", 'pcall(hl.on, "hyprland.start", function() hl.exec_cmd('
-                + lua_q(f"sh -c 'sleep 6; pkexec /usr/local/lib/hyprsidius/usb-replug.sh {secs}'") + ") end)", ""]
+                + lua_q(command("--usb-replug-login", "6")) + ") end)", ""]
 
+
+    # keyboard shortcut for "Replug USB"
+    key = (cfg.get("usb_replug_key") or "").strip()
+    if key:
+        out += ["-- Replug USB shortcut",
+                f"hs_try({lua_q('Replug USB shortcut ' + key)}, hl.bind, {lua_q(key)}, "
+                f"hl.dsp.exec_cmd({lua_q(command('--usb-replug'))}), {{ description = \"Replug USB devices\" }})", ""]
 
     # HDR switching for fullscreen HDR video
     if cfg.get("hdr", {}).get("managed"):
