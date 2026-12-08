@@ -108,6 +108,42 @@ def build_tweaks(win):
     g2.add(_bar(_btn("Copy launch option", copy), _btn("Run selected tweaks", run, "suggested-action")))
     page.add(g2)
 
+    # Folio drive mounting (Omarchy's file manager)
+    import folio as F
+    st, detail = F.state()
+    if st != "missing":
+        fg = Adw.PreferencesGroup(title="Folio: mount drives from the sidebar",
+                                  description="Folio before 0.8.5 only shows drives that are already mounted. "
+                                              "This builds the newest Folio release and installs it over Omarchy's "
+                                              "package. A newer Omarchy package replaces it on a normal update.")
+        page.add(fg)
+        fr = Adw.ActionRow(title={"needed": "Needs the fix", "ok": "Not needed", "built": "Fix in place"}[st],
+                           subtitle=esc(detail), subtitle_lines=0)
+        fr.add_prefix(Gtk.Image.new_from_icon_name("drive-harddisk-symbolic"))
+        fg.add(fr)
+
+        def build_folio(btn):
+            import threading
+            btn.set_sensitive(False)
+            btn.set_label("Checking…")
+
+            def work():
+                tag = F.latest_tag()
+                GLib.idle_add(lambda: (start(tag, btn), False)[1])
+            threading.Thread(target=work, daemon=True).start()
+
+        def start(tag, btn):
+            t = F.run(tag)
+            btn.set_sensitive(True)
+            btn.set_label("Build again")
+            win.toast(f"Building Folio {tag} in {t}. Enter your password there." if t else "No terminal found")
+        if st in ("needed", "built"):
+            b = Gtk.Button(label="Apply the fix" if st == "needed" else "Rebuild", valign=Gtk.Align.CENTER)
+            if st == "needed":
+                b.add_css_class("suggested-action")
+            b.connect("clicked", build_folio)
+            fr.add_suffix(b)
+
     ug = Adw.PreferencesGroup(title="Undo",
                               description="Turns the scheduler, zram, zswap, shader cache, VRR and ananicy changes "
                                           "back. Installed packages stay. Takes a snapshot first.")
