@@ -641,7 +641,8 @@ class Window(Adw.ApplicationWindow):
         self.upd_btn.set_child(Adw.ButtonContent(icon_name="software-update-available-symbolic", label="Updates"))
         self.upd_btn.add_css_class("flat")
         self._update_ver = None
-        self.upd_btn.connect("clicked", lambda *_: self.do_update() if self._update_ver else self.check_updates())
+        self.upd_btn.connect("clicked", lambda *_: self.restart_app() if getattr(self, "_restart_ready", False)
+                             else self.do_update() if self._update_ver else self.check_updates())
         header.pack_start(self.upd_btn)
         self.os_btn = Gtk.Button(tooltip_text="Which setup's pages to show. Click to switch")
         self.os_btn.add_css_class("flat")
@@ -649,9 +650,6 @@ class Window(Adw.ApplicationWindow):
         header.pack_end(self.os_btn)
         view = Adw.ToolbarView()
         view.add_top_bar(header)
-        self.banner = Adw.Banner(button_label="Update")
-        self.banner.connect("button-clicked", lambda *_: self.restart_app() if getattr(self, "_restart_ready", False) else self.do_update())
-        view.add_top_bar(self.banner)
         view.set_content(box)
         self.toasts.set_child(view)
         self.set_content(self.toasts)
@@ -774,9 +772,6 @@ class Window(Adw.ApplicationWindow):
             self.upd_btn.remove_css_class("flat")
             self.upd_btn.add_css_class("suggested-action")
             self.upd_btn.set_tooltip_text("Install the new version (your settings are kept)")
-            self.banner.set_title(f"Hyprsidius {v} is available. Your settings are kept when you update.")
-            self.banner.set_button_label("Update")
-            self.banner.set_revealed(True)
         elif not quiet:
             self.toast(f"You have the latest version ({VERSION})")
 
@@ -788,9 +783,6 @@ class Window(Adw.ApplicationWindow):
         self._updating = True
         self.upd_btn.set_sensitive(False)
         self.upd_btn.set_child(Adw.ButtonContent(icon_name="content-loading-symbolic", label="Updating…"))
-        self.banner.set_title("Updating Hyprsidius…")
-        self.banner.set_button_label(None)
-        self.banner.set_revealed(True)
 
         def work():
             ok, msg = update_in_place()
@@ -805,18 +797,18 @@ class Window(Adw.ApplicationWindow):
             self.upd_btn.set_child(Adw.ButtonContent(icon_name="software-update-available-symbolic",
                                                      label=f"Update to {self._update_ver}" if self._update_ver else "Updates"))
         if ok is None:  # new system packages: needs the sudo password, so use a terminal this once
-            self.banner.set_revealed(False)
             if not run_update():
                 return self.toast("No terminal found. Install kitty or foot.")
             return self.toast("This update needs new packages; enter your password in the terminal")
         if not ok:
-            self.banner.set_title("The update didn't finish. Your current version still works.")
-            self.banner.set_button_label("Try again")
+            self.upd_btn.set_child(Adw.ButtonContent(icon_name="software-update-available-symbolic", label="Try again"))
+            self.upd_btn.set_tooltip_text("The update didn't finish. Your current version still works")
             return self.toast(f"Update failed: {msg}"[:120])
         if getattr(self, "_app_dialog", None) is not None:  # don't throw away an open edit
-            self.banner.set_title("Updated. Restart Hyprsidius to use the new version.")
-            self.banner.set_button_label("Restart")
+            self.upd_btn.set_child(Adw.ButtonContent(icon_name="view-refresh-symbolic", label="Restart to finish"))
+            self.upd_btn.set_tooltip_text("Updated. Restart Hyprsidius to use the new version")
             self._restart_ready = True
+            self.toast("Updated. Close the open dialog, then press Restart to finish")
             return
         self.restart_app()
 
