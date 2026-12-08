@@ -49,6 +49,25 @@ def set_spin_range(r, lo, hi, step, digits):
     r.set_digits(digits)
 
 
+def dispose_tree(w):
+    """Disconnect every signal handler in a page that was just replaced. Handlers that capture their own
+    widget make reference cycles Python can't collect through GTK, which kept every old page in memory."""
+    from gi.repository import GObject
+    stack = [w]
+    while stack:
+        x = stack.pop()
+        try:
+            GObject.signal_handlers_destroy(x)
+            if isinstance(x, Adw.ComboRow) and x.get_model() is not None:
+                GObject.signal_handlers_destroy(x.get_model())
+        except Exception:
+            pass
+        c = x.get_first_child()
+        while c is not None:
+            stack.append(c)
+            c = c.get_next_sibling()
+
+
 def combo(title, labels, index=0, subtitle=None):
     r = Adw.ComboRow(title=title, model=Gtk.StringList.new([str(l) for l in labels]))
     r.set_selected(max(0, min(index, len(labels) - 1)))
@@ -629,6 +648,7 @@ class Window(Adw.ApplicationWindow):
                         ("keybinds", "Keybinds", self.build_keybinds),
                         ("mouse", "Mouse and focus", self.build_mouse),
                         ("power", "Power", self.build_power),
+                        ("processes", "Programs", self.build_processes),
                         ("tweaks", "Tweaks", lambda: SU.build_tweaks(self)),
                         ("system", "System", lambda: SU.build_system(self)),
                         ("settings", "Settings", self.build_settings)]
@@ -646,6 +666,16 @@ class Window(Adw.ApplicationWindow):
             self.stack.add_titled(holder, key, title)
             self.pages[key] = (holder, builder)
             self.rebuild(key)
+
+        # the Programs list is only read while that page is open, and dropped when you leave it
+        self._last_page = self.stack.get_visible_child_name()
+
+        def page_changed(*_):
+            name = self.stack.get_visible_child_name()
+            if "processes" in (name, self._last_page) and name != self._last_page:
+                self.rebuild("processes")
+            self._last_page = name
+        self.stack.connect("notify::visible-child-name", page_changed)
 
         keys = Gtk.EventControllerKey(propagation_phase=Gtk.PropagationPhase.CAPTURE)
         keys.connect("key-pressed", self.on_key)
@@ -750,7 +780,10 @@ class Window(Adw.ApplicationWindow):
         if key not in self.pages:  # that page isn't shown on this setup
             return
         holder, builder = self.pages[key]
+        old = holder.get_child()
         holder.set_child(builder())
+        if old is not None:
+            dispose_tree(old)
 
     def refresh_all(self):
         self.cfg = load_config()
@@ -1095,6 +1128,10 @@ class Window(Adw.ApplicationWindow):
                 g.add(self.simple_app_row(a))
         page.add(g)
         return page
+
+    def build_processes(self):
+        import processes_ui
+        return processes_ui.build(self, self.stack.get_visible_child_name() == "processes")
 
     def build_terminal(self):
         from terminal_ui import build_page

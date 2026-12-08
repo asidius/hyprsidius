@@ -9,7 +9,8 @@
 # Ports and controllers with a USB drive on them are left alone.
 secs="${1:-3}"; method="${2:-auto}"
 case "$secs" in ''|*[!0-9]*) secs=3;; esac
-SYS="${HS_SYS:-/sys}"; RUN="${HS_RUN:-/run}"   # (test hooks)
+[ "$(id -u)" = 0 ] && unset HS_SYS HS_RUN       # test hooks are for unprivileged tests only
+SYS="${HS_SYS:-/sys}"; RUN="${HS_RUN:-/run}"
 [ "$(id -u)" = 0 ] || [ -n "${HS_SYS:-}" ] || { echo "Needs root"; exit 1; }
 
 exec 9>"$RUN/hyprsidius-usb-replug.lock"

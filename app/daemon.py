@@ -136,9 +136,14 @@ def run_daemon():
             log(f"nudge {c.get('class')} at {w}x{h}")
 
     def log(msg):
+        # the log lives in RAM ($XDG_RUNTIME_DIR): keep it under 256 KB by dropping the older half
+        f = RUNTIME / "hyprsidius-daemon.log"
         try:
-            with open(RUNTIME / "hyprsidius-daemon.log", "a") as f:
-                f.write(time.strftime("%H:%M:%S ") + msg + "\n")
+            if f.exists() and f.stat().st_size > 256 * 1024:
+                data = f.read_bytes()
+                f.write_bytes(data[len(data) // 2:].split(b"\n", 1)[-1])
+            with open(f, "a") as fh:
+                fh.write(time.strftime("%H:%M:%S ") + msg + "\n")
         except OSError:
             pass
 
@@ -217,6 +222,15 @@ def run_daemon():
             for line in f:
                 recent = (recent + [line.rstrip("\n")[:90]])[-8:]
                 ev, _, data = line.rstrip("\n").partition(">>")
+                if ev == "closewindow":  # forget closed windows so these maps don't grow all day
+                    a = data.strip()
+                    for k in (a, "0x" + a, a.removeprefix("0x")):
+                        state["recent"].pop(k, None)
+                        floated.pop(k, None)
+                if len(state["recent"]) > 256:
+                    keep = sorted(state["recent"].items(), key=lambda kv: kv[1])[-128:]
+                    state["recent"].clear()
+                    state["recent"].update(keep)
                 if ev.startswith("monitoradded") or ev.startswith("monitorremoved"):
                     on_monitor_change()
                     continue

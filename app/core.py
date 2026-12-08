@@ -14,7 +14,7 @@ import uuid
 from pathlib import Path
 
 APP_ID = "dev.ptdev.Hyprsidius"
-VERSION = "5.14.0"
+VERSION = "5.15.0"
 CONFIG_VERSION = 3  # bump with a migration in _migrate() whenever the settings format changes
 XDG_CONFIG = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
 RUNTIME = Path(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}")
@@ -311,7 +311,9 @@ def dispatch_many(pairs):
 
 
 def lua_q(v):
-    return '"' + str(v).replace("\\", "\\\\").replace('"', '\\"').replace("\n", " ") + '"'
+    t = str(v).replace("\\", "\\\\").replace('"', '\\"')
+    t = "".join(" " if (ord(ch) < 32 or ord(ch) == 127) else ch for ch in t)  # no raw newlines/CR/controls
+    return '"' + t + '"'
 
 
 def notify(title, body=""):

@@ -155,9 +155,9 @@ def apps_script(ids, os_key):
                 out += ["say 'Helium repository (COPR imput/helium)'",
                         'FV="$(rpm -E %fedora)"',
                         'f=/etc/yum.repos.d/_copr_imput-helium.repo',
-                        '[ -f "$f" ] || { curl -fsSL "https://copr.fedorainfracloud.org/coprs/imput/helium/repo/'
-                        'fedora-$FV/imput-helium-fedora-$FV.repo" -o /tmp/helium.repo && sudo install -m644 '
-                        '/tmp/helium.repo "$f"; rm -f /tmp/helium.repo; }']
+                        '[ -f "$f" ] || { t="$(mktemp)"; curl -fsSL "https://copr.fedorainfracloud.org/coprs/imput/helium/repo/'
+                        'fedora-$FV/imput-helium-fedora-$FV.repo" -o "$t" && sudo install -m644 '
+                        '"$t" "$f"; rm -f "$t"; }']
             out += ["say 'System packages (rpm-ostree; one reboot to use them)'",
                     f"sudo rpm-ostree install --idempotent --allow-inactive {q(ly)} && "
                     "echo 'Reboot to finish installing these.' || warn 'rpm-ostree failed'"]
