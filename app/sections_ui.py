@@ -41,6 +41,24 @@ def _note(group, title, subtitle, icon="dialog-information-symbolic"):
 
 
 # ---------------------------------------------------------------- Tweaks
+def _cursor_group(win, cur):
+    import cursor as C
+    g = Adw.PreferencesGroup(title="Cursor",
+                             description="Omarchy's default cursor: Adwaita, size 24. Installs it if missing "
+                                         "(official repos), sets it for this setup and for GTK apps.")
+    on = C.in_use(cur)
+    r = Adw.ActionRow(title="Omarchy cursor", subtitle="In use" if on else ("Installed, not in use" if C.installed()
+                                                                            else "Not installed"))
+    r.add_prefix(Gtk.Image.new_from_icon_name("input-mouse-symbolic"))
+
+    def go():
+        term = C.apply(cur)
+        win.toast(f"Setting the cursor in {term}" if term else "No terminal found")
+    r.add_suffix(_btn("Apply again" if on else "Use Omarchy cursor", go, None if on else "suggested-action"))
+    g.add(r)
+    return g
+
+
 def build_tweaks(win):
     import tweaks as T
     from core import load_config
@@ -62,6 +80,7 @@ def build_tweaks(win):
                O.BAZZITE: "Bazzite ships its own gaming tuning and updates as a whole image; "
                           "changing it by hand isn't supported. Nothing to add."}[cur]
         _note(g, f"No tweaks for {O.LABELS[cur]}", msg)
+        page.add(_cursor_group(win, cur))
         return page
 
     if det != O.OMARCHY:  # set by hand: make them confirm

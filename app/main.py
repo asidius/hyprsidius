@@ -111,6 +111,12 @@ def main(argv):
         fix_theme_gtk4_blur()
         return print("Hyprsidius settings re-applied on top of the theme")
     import actions
+    if cmd == "--rules":  # rewrite Hyprsidius's rules file from the saved settings and reload if it changed
+        from core import load_config, active_profile, write_rules, reload_hyprland
+        c = load_config()
+        if write_rules(c, active_profile(c)):
+            reload_hyprland()
+        return 0
     if cmd == "--save-active":
         return actions.save_active()
     if cmd == "--apply-active":

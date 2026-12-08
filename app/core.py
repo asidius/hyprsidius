@@ -14,7 +14,7 @@ import uuid
 from pathlib import Path
 
 APP_ID = "dev.ptdev.Hyprsidius"
-VERSION = "5.18.3"
+VERSION = "5.19.0"
 CONFIG_VERSION = 3  # bump with a migration in _migrate() whenever the settings format changes
 XDG_CONFIG = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
 RUNTIME = Path(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}")
@@ -728,6 +728,11 @@ def build_lua(cfg, profile=None):
         v = str(int(a.get("value", 1)))
         out += ["-- App scaling", f'pcall(hl.env, "GDK_SCALE", "{v}")', f'pcall(hl.env, "STEAM_FORCE_DESKTOPUI_SCALING", "{v}.0")',
                 'pcall(hl.config, { xwayland = { force_zero_scaling = true } })', ""]
+
+    # Omarchy's cursor on other Hyprland setups (set from Tweaks)
+    if cfg.get("cursor_adwaita"):
+        out += ["-- Cursor", 'pcall(hl.env, "XCURSOR_THEME", "Adwaita")', 'pcall(hl.env, "XCURSOR_SIZE", "24")',
+                'pcall(hl.env, "HYPRCURSOR_SIZE", "24")', ""]
 
     # primary monitor
     prim = cfg.get("primary_monitor")
