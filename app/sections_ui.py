@@ -245,8 +245,8 @@ def build_system(win):
     keys = [k for k, _l in U.METHODS]
     method.set_selected(keys.index(cfg.get("usb_replug_method", "auto")) if cfg.get("usb_replug_method", "auto") in keys else 0)
     g.add(method)
-    audio = _switch("Restart the audio system afterwards", cfg.get("usb_replug_audio", True),
-                    "Restarts PipeWire and WirePlumber so the dongle starts fresh. Your volume is kept")
+    audio = _switch("Refresh the audio afterwards", cfg.get("usb_replug_audio", True),
+                    "Restarts WirePlumber so the dongle starts fresh, then moves apps (Discord too) back to it. Volume and default devices are kept")
     g.add(audio)
 
     def save_opts(*_):

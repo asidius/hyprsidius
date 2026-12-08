@@ -51,7 +51,7 @@ def uhubctl_installed():
 
 
 def replug(seconds=3, method=None, audio=None):
-    """Start it: replug as root, then restart PipeWire. Asks for the password unless the helper is installed
+    """Start it: replug as root, then refresh the audio. Asks for the password unless the helper is installed
     and up to date (an old helper is updated on the way, with the same single prompt)."""
     from core import load_config
     if not shutil.which("pkexec"):
@@ -68,7 +68,7 @@ def replug(seconds=3, method=None, audio=None):
     subprocess.Popen(["/bin/bash", str(USER), str(int(seconds)), method, "1" if audio else "0", *root],
                      start_new_session=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                      stderr=subprocess.DEVNULL)
-    return True, f"USB devices unplugged for {int(seconds)} seconds" + (", then audio restarts" if audio else "")
+    return True, f"USB devices unplugged for {int(seconds)} seconds" + (", then audio refreshes" if audio else "")
 
 
 def uhubctl_script():

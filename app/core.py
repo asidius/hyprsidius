@@ -14,7 +14,7 @@ import uuid
 from pathlib import Path
 
 APP_ID = "dev.ptdev.Hyprsidius"
-VERSION = "5.20.1"
+VERSION = "5.20.2"
 CONFIG_VERSION = 3  # bump with a migration in _migrate() whenever the settings format changes
 XDG_CONFIG = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
 RUNTIME = Path(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}")
@@ -1450,8 +1450,8 @@ def write_mangohud_conf():
     try:
         MANGOHUD_DIR.mkdir(parents=True, exist_ok=True)
         note = ""
+        text = mangohud_conf_text()
         if MANGOHUD_CONF.exists():
-            text = mangohud_conf_text()
             if MANGOHUD_CONF.read_text() == text:
                 return True, "MangoHud config is already in place"
             bak = MANGOHUD_CONF.with_name(f"MangoHud.conf.hyprsidius-{time.strftime('%Y%m%d-%H%M%S')}.bak")

@@ -49,19 +49,48 @@ def set_spin_range(r, lo, hi, step, digits):
     r.set_digits(digits)
 
 
-def dispose_tree(w):
-    """Disconnect every signal handler in a page that was just replaced. Handlers that capture their own
-    widget make reference cycles Python can't collect through GTK, which kept every old page in memory."""
+def _track_handlers():
+    """Remember the handlers this app connects, so a replaced page can drop exactly those (GTK's own stay)."""
     from gi.repository import GObject
+    if getattr(GObject.Object, "_hs_tracked", False):
+        return
+    orig, orig_after = GObject.Object.connect, GObject.Object.connect_after
+
+    def wrap(fn):
+        def rec(self, *a, **k):
+            hid = fn(self, *a, **k)
+            try:
+                self.__dict__.setdefault("_hs_ids", []).append(hid)
+            except Exception:
+                pass
+            return hid
+        return rec
+    GObject.Object.connect = wrap(orig)
+    GObject.Object.connect_after = wrap(orig_after)
+    GObject.Object._hs_tracked = True
+
+
+_track_handlers()
+
+
+def dispose_tree(w):
+    """Disconnect this app's signal handlers in a page that was just replaced. Handlers that capture their own
+    widget make reference cycles Python can't collect through GTK, which kept every old page in memory.
+    Only handlers Hyprsidius connected are removed; removing GTK's own made it warn."""
+    def drop(o):
+        ids = o.__dict__.pop("_hs_ids", None) if hasattr(o, "__dict__") else None
+        for hid in ids or ():
+            try:
+                if o.handler_is_connected(hid):
+                    o.disconnect(hid)
+            except Exception:
+                pass
     stack = [w]
     while stack:
         x = stack.pop()
-        try:
-            GObject.signal_handlers_destroy(x)
-            if isinstance(x, Adw.ComboRow) and x.get_model() is not None:
-                GObject.signal_handlers_destroy(x.get_model())
-        except Exception:
-            pass
+        drop(x)
+        if isinstance(x, Adw.ComboRow) and x.get_model() is not None:
+            drop(x.get_model())
         c = x.get_first_child()
         while c is not None:
             stack.append(c)
