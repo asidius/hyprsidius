@@ -1,0 +1,101 @@
+# Noir Glass - starship prompt
+# Monochrome glass pills:  [ arch ][ user@host ][ ~/dir ][ branch ]  ❯        took 3s · 14:25
+# Needs a Nerd Font (installer sets JetBrainsMono Nerd Font).
+"$schema" = "https://starship.rs/config-schema.json"
+add_newline = true
+palette = "noirglass"
+
+format = """
+[](fg:pill1)\
+[ ](fg:ink bg:pill1)\
+[](fg:pill1 bg:pill2)\
+$username\
+$hostname\
+[](fg:pill2 bg:pill3)\
+$directory\
+[](fg:pill3 bg:pill4)\
+$git_branch\
+$git_status\
+[ ](fg:pill4)\
+$character"""
+
+right_format = "$cmd_duration$status$jobs$time"
+continuation_prompt = "[┆ ](fg:dim)"
+
+[palettes.noirglass]
+ink   = "#0a0a0a"   # text on the light pill
+pill1 = "#e4e4e4"   # brightest: distro badge
+pill2 = "#3a3a3a"   # user@host
+pill3 = "#262626"   # directory
+pill4 = "#171717"   # git
+fg    = "#dcdcdc"
+soft  = "#a8a8a8"
+dim   = "#5c5c5c"
+warn  = "#c89696"
+
+[username]
+show_always = true
+style_user = "fg:fg bg:pill2 bold"
+style_root = "fg:warn bg:pill2 bold"
+format = "[ $user]($style)"
+
+[hostname]
+ssh_only = false
+style = "fg:soft bg:pill2"
+format = "[@$hostname ]($style)"
+
+[directory]
+style = "fg:fg bg:pill3"
+read_only = " "
+read_only_style = "fg:warn bg:pill3"
+format = "[  $path ]($style)[$read_only]($read_only_style)"
+truncation_length = 3
+truncation_symbol = "…/"
+truncate_to_repo = true
+home_symbol = " ~"
+
+[git_branch]
+symbol = ""
+style = "fg:soft bg:pill4"
+format = "[ $symbol $branch ]($style)"
+
+[git_status]
+style = "fg:fg bg:pill4"
+format = "[$all_status$ahead_behind ]($style)"
+conflicted = "="
+ahead = "⇡${count}"
+behind = "⇣${count}"
+diverged = "⇕"
+untracked = "?"
+stashed = "≡"
+modified = "!"
+staged = "+"
+renamed = "»"
+deleted = ""
+
+[character]
+success_symbol = "[❯](bold fg:fg)"
+error_symbol   = "[❯](bold fg:warn)"
+vimcmd_symbol  = "[❮](bold fg:soft)"
+
+[cmd_duration]
+min_time = 2000
+style = "fg:dim"
+format = "[ $duration ]($style)"
+
+[status]
+disabled = false
+symbol = " "
+style = "fg:warn"
+format = "[$symbol$status ]($style)"
+
+[jobs]
+symbol = "✦"
+style = "fg:soft"
+format = "[$symbol$number ]($style)"
+
+[time]
+disabled = false
+time_format = "%H:%M"
+style = "fg:dim"
+format = "[](fg:pill4)[ $time](fg:soft bg:pill4)[](fg:pill4)"

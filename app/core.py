@@ -14,7 +14,7 @@ import uuid
 from pathlib import Path
 
 APP_ID = "dev.ptdev.Hyprsidius"
-VERSION = "5.12.7"
+VERSION = "5.13.0"
 CONFIG_VERSION = 3  # bump with a migration in _migrate() whenever the settings format changes
 XDG_CONFIG = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
 RUNTIME = Path(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}")
@@ -756,6 +756,12 @@ def build_lua(cfg, profile=None):
         # Hyprland makes one workspace per monitor before rules apply; move them where they belong
         out.append(f'pcall(hl.on, "hyprland.start", function() hl.exec_cmd({lua_q(command("--place-workspaces", "--login"))}) end)')
         out.append("")
+    # replug USB once after login (USB audio dongles that come up quiet); the helper skips a second run
+    if cfg.get("usb_replug_login") and Path("/usr/local/lib/hyprsidius/usb-replug.sh").exists():
+        secs = int(cfg.get("usb_replug_seconds", 3))
+        out += ["-- Replug USB after login", 'pcall(hl.on, "hyprland.start", function() hl.exec_cmd('
+                + lua_q(f"sh -c 'sleep 6; pkexec /usr/local/lib/hyprsidius/usb-replug.sh {secs}'") + ") end)", ""]
+
 
     # HDR switching for fullscreen HDR video
     if cfg.get("hdr", {}).get("managed"):

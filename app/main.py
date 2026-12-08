@@ -27,6 +27,16 @@ def main(argv):
     if cmd == "--daemon":
         from daemon import run_daemon
         return run_daemon()
+    if cmd == "--kde-borders-sync":  # run by the systemd path unit when the KDE wallpaper changes
+        import kde
+        ok, msg = kde.sync_from_wallpaper()
+        print(msg)
+        return 0 if ok else 1
+    if cmd == "--usb-replug":
+        import usbreplug
+        ok, msg = usbreplug.replug(int(args[0]) if args else 3)
+        print(msg)
+        return 0 if ok else 1
     if cmd == "--tray":
         from tray import run_tray
         return run_tray()

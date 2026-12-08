@@ -236,6 +236,7 @@ def run_tray():
     bus.register_object("/StatusNotifierItem", item_node.interfaces[0], item_call, item_get, None)
     bus.register_object("/MenuBar", menu_node.interfaces[0], menu_call, menu_get, None)
     name = f"org.kde.StatusNotifierItem-{os.getpid()}-1"
+    own = {"id": None, "n": 1}
 
     def register(*_):
         try:
@@ -252,17 +253,32 @@ def run_tray():
         st["key"] = key
         icon = tray_icon(cfg.get("tray_style"))
         if icon != st["icon"]:
+            first = st["icon"] is None
             st["icon"] = icon
             st["pix"] = _pixmaps(icons_dir / f"{icon}.svg")
             bus.emit_signal(None, "/StatusNotifierItem", "org.kde.StatusNotifierItem", "NewIcon", None)
+            if not first and own["id"] is not None:
+                # some bars (Omarchy's Quickshell) keep the first icon and ignore NewIcon: show up as a new
+                # tray item under a new name, so the bar reads the icon fresh
+                GLib.timeout_add(300, lambda: (reown(), False)[1])
         build_menu()
         st["rev"] += 1
         bus.emit_signal(None, "/MenuBar", "com.canonical.dbusmenu", "LayoutUpdated",
                         GLib.Variant("(ui)", (st["rev"], 0)))
         return True
 
+    def reown():
+        nonlocal name
+        old = own["id"]
+        own["n"] += 1
+        name = f"org.kde.StatusNotifierItem-{os.getpid()}-{own['n']}"
+        own["id"] = Gio.bus_own_name_on_connection(bus, name, Gio.BusNameOwnerFlags.NONE, None, None)
+        if old is not None:
+            Gio.bus_unown_name(old)
+        GLib.timeout_add(200, lambda: (register(), False)[1])
+
     rebuild(True)
-    Gio.bus_own_name_on_connection(bus, name, Gio.BusNameOwnerFlags.NONE, None, None)
+    own["id"] = Gio.bus_own_name_on_connection(bus, name, Gio.BusNameOwnerFlags.NONE, None, None)
     Gio.bus_watch_name_on_connection(bus, "org.kde.StatusNotifierWatcher", Gio.BusNameWatcherFlags.NONE,
                                      lambda *a: register(), None)
     GLib.timeout_add_seconds(2, rebuild)

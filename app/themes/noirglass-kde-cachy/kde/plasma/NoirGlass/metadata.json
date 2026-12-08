@@ -1,0 +1,14 @@
+{
+    "KPlugin": {
+        "Authors": [ { "Name": "PT Dev" } ],
+        "Category": "",
+        "Description": "Noir Glass: black frosted Plasma style",
+        "EnabledByDefault": true,
+        "Id": "NoirGlass",
+        "License": "LGPL",
+        "Name": "Noir Glass",
+        "Version": "1.2",
+        "Website": ""
+    },
+    "X-Plasma-API": "5.0"
+}

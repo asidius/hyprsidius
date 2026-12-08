@@ -610,18 +610,34 @@ class Window(Adw.ApplicationWindow):
         sys.excepthook = on_error
 
         self.pages = {}
-        for key, title, builder in (("windows", "Windows", self.build_windows),
-                                    ("scenes", "Scenes", self.build_scenes),
-                                    ("wsbehave", "Workspaces", self.build_wsbehave),
-                                    ("monitors", "Monitors", self.build_monitors_all),
-                                    ("look", "Look", self.build_look),
-                                    ("apps", "Apps", self.build_apps_all),
-                                    ("gaming", "Gaming", self.build_gaming),
-                                    ("terminal", "Terminal", self.build_terminal),
-                                    ("keybinds", "Keybinds", self.build_keybinds),
-                                    ("mouse", "Mouse and focus", self.build_mouse),
-                                    ("power", "Power", self.build_power),
-                                    ("settings", "Settings", self.build_settings)):
+        import osdetect
+        import sections_ui as SU
+        self.os = osdetect.current(self.cfg)
+        if self.os in osdetect.HYPRLAND:
+            sections = [("windows", "Windows", self.build_windows),
+                        ("scenes", "Scenes", self.build_scenes),
+                        ("wsbehave", "Workspaces", self.build_wsbehave),
+                        ("monitors", "Monitors", self.build_monitors_all),
+                        ("look", "Look", self.build_look),
+                        ("apps", "Apps", self.build_apps_all),
+                        ("gaming", "Gaming", self.build_gaming),
+                        ("terminal", "Terminal", self.build_terminal),
+                        ("keybinds", "Keybinds", self.build_keybinds),
+                        ("mouse", "Mouse and focus", self.build_mouse),
+                        ("power", "Power", self.build_power),
+                        ("tweaks", "Tweaks", lambda: SU.build_tweaks(self)),
+                        ("system", "System", lambda: SU.build_system(self)),
+                        ("settings", "Settings", self.build_settings)]
+        else:  # KDE Plasma: CachyOS KDE or Bazzite
+            sections = [("noirglass", "Noir Glass", lambda: SU.build_noirglass(self)),
+                        ("kdeapps", "Apps", lambda: SU.build_kde_apps(self))]
+            if self.os == osdetect.CACHY_KDE:
+                sections.append(("gaming", "Gaming", self.build_gaming))
+            sections += [("terminal", "Terminal", self.build_terminal),
+                         ("tweaks", "Tweaks", lambda: SU.build_tweaks(self)),
+                         ("system", "System", lambda: SU.build_system(self))]
+        self.set_title(f"Hyprsidius · {osdetect.LABELS[self.os]}")
+        for key, title, builder in sections:
             holder = Adw.Bin()
             self.stack.add_titled(holder, key, title)
             self.pages[key] = (holder, builder)
@@ -700,6 +716,8 @@ class Window(Adw.ApplicationWindow):
 
     def rebuild(self, key):
         key = self.ALIASES.get(key, key)
+        if key not in self.pages:  # that page isn't shown on this setup
+            return
         holder, builder = self.pages[key]
         holder.set_child(builder())
 
@@ -714,7 +732,7 @@ class Window(Adw.ApplicationWindow):
             self.rebuild("windows")
             if getattr(self, "_job", False):  # back from an install window: show the new state
                 self._job = False
-                for k in ("apps", "look"):
+                for k in ("apps", "look", "kdeapps", "noirglass", "gaming"):
                     self.rebuild(k)
 
     def commit(self, cfg, msg=None, rebuild=("windows",)):

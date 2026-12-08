@@ -1,0 +1,31 @@
+/* Noir Glass - Zen Browser
+   Needs: Transparent Zen mod + "zen" in Better Blur DX force-blur list (install.sh adds it).
+   about:config -> toolkit.legacyUserProfileCustomizations.stylesheets = true */
+
+:root {
+  --ng-bg: #0e0e1099;
+  --ng-line: #ffffff14;
+  --ng-fg: #dddddd;
+}
+
+#browser { background-color: #40404066; }
+
+#navigator-toolbox,
+#zen-sidebar-top-buttons,
+#zen-appcontent-navbar-container { background: transparent !important; }
+
+#urlbar-background {
+  background: var(--ng-bg) !important;
+  border: 1px solid var(--ng-line) !important;
+  border-radius: 10px !important;
+}
+
+#urlbar[open] > #urlbar-background { backdrop-filter: blur(18px) saturate(0); }
+
+.tabbrowser-tab .tab-background { border-radius: 8px !important; }
+.tabbrowser-tab[selected] .tab-background {
+  background: #ffffff14 !important;
+  outline: 1px solid var(--ng-line) !important;
+}
+
+* { scrollbar-color: #4c4c4c transparent !important; }

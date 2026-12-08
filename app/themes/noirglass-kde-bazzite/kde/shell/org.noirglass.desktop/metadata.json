@@ -1,0 +1,16 @@
+{
+    "KPackageStructure": "Plasma/Shell",
+    "KPlugin": {
+        "Authors": [ { "Name": "PT Dev" }, { "Name": "KDE (lock screen based on plasma-desktop 6.8.2)" } ],
+        "Category": "",
+        "Description": "Plasma Desktop with the Noir Glass lock screen",
+        "Icon": "user-desktop",
+        "Id": "org.noirglass.desktop",
+        "License": "GPL-2.0+",
+        "Name": "Noir Glass Desktop",
+        "Version": "1.0"
+    },
+    "X-KDE-ParentApp": "org.kde.plasmashell",
+    "X-Plasma-APIVersion": "2",
+    "X-Plasma-FallbackPackage": "org.kde.plasma.desktop"
+}

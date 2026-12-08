@@ -1,8 +1,17 @@
 # Hyprsidius
 
-A simple little tool to manage my Hyprland: per-app floating window sizes and positions, scenes, monitor
-profiles and layout, borders and gaps, workspaces, the Noir Glass theme and one-click apps.
-Built for CachyOS / Arch with Hyprland 0.55+ (Lua config).
+One app to set up my PCs, whichever OS they run. It detects the setup and shows only what fits it:
+
+| Setup | Pages |
+|---|---|
+| Omarchy | Hyprland tools (windows, scenes, workspaces, monitors, keybinds, ...), Tweaks (one-click CachyOS performance stack, no kernel changes), System |
+| CachyOS Hyprland | Hyprland tools, Noir Glass for Hyprland, System |
+| CachyOS KDE | Noir Glass 1.6.6 for KDE + border settings, apps (pacman/AUR), Gaming, Terminal, System |
+| Bazzite KDE | Noir Glass 1.6.6 Bazzite edition + border settings, apps (Flathub, Homebrew, rpm-ostree), Terminal, System |
+
+System (every setup): **Replug USB** cuts every USB device off for a few seconds and connects it again
+(fixes USB audio dongles that come up quiet after a shutdown), optionally after every login.
+Wrong setup detected? System > Your setup > Choose it myself.
 
 ## Install or update
 
