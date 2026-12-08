@@ -383,8 +383,47 @@ def myterm_group(win):
     return g
 
 
+def colours_group(win):
+    import threading
+    g = Adw.PreferencesGroup(title="Colours",
+                             description="Fastfetch and Starship take their colours from your wallpaper and change "
+                                         "when the wallpaper does. Turning it off puts Starship back as it was.")
+    row = Adw.SwitchRow(title="Follow the wallpaper", active=bool(win.cfg.get("term_colours")),
+                        subtitle="Recolours fastfetch's keys and logo text, and Starship's prompt segments")
+    busy = {"on": False}
+
+    def changed(r, _p):
+        if busy["on"]:
+            return
+        busy["on"] = True
+        want = r.get_active()
+
+        def work():
+            res = T.set_follow_colours(want)
+            GLib.idle_add(lambda: (done(*res), False)[1])
+
+        def done(ok, msg):
+            busy["on"] = False
+            win.cfg["term_colours"] = want and ok
+            if want and not ok:
+                r.set_active(False)
+            win.toast(msg)
+        threading.Thread(target=work, daemon=True).start()
+    row.connect("notify::active", changed)
+    g.add(row)
+    now = Adw.ActionRow(title="Recolour now", subtitle="Uses the current wallpaper once")
+
+    def go():
+        ok, msg = T.sync_colours()
+        win.toast(msg)
+    now.add_suffix(_btn("Recolour", go))
+    g.add(now)
+    return g
+
+
 def build_page(win, page=None):
     page = page or Adw.PreferencesPage()
+    page.add(colours_group(win))
     page.add(myterm_group(win))
     page.add(fastfetch_group(win))
     page.add(starship_group(win))

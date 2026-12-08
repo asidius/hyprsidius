@@ -500,3 +500,145 @@ def starship_preview(name):
             return "\n".join(ansi_to_markup(l) for l in lines)
     except Exception:
         return ""
+
+
+# ---------------------------------------------------------------- colours that follow the wallpaper
+COLOUR_STATE = Path.home() / ".cache" / "hyprsidius" / "term-colours.json"
+SS_ACCENTS = ["red", "peach", "yellow", "green", "sapphire", "lavender", "teal", "sky", "blue", "mauve", "pink",
+              "maroon", "flamingo", "rosewater"]
+SS_SPAN = 5   # the first six run from the wallpaper's first colour to its second, the rest reuse that range
+
+
+def _rgb(c):
+    m = re.search(r"([0-9a-fA-F]{6})", c or "")
+    return tuple(int(m[1][i:i + 2], 16) for i in (0, 2, 4)) if m else None
+
+
+def wallpaper_accents():
+    """(accent, second accent) as (r, g, b), from this setup's current wallpaper; None if unreadable."""
+    import core
+    import osdetect
+    cfg = core.load_config()
+    if osdetect.current(cfg) in osdetect.HYPRLAND:
+        wp = core.current_wallpaper(cfg)
+    else:
+        import kde
+        wp = kde.plasma_wallpaper()
+    pal = core.palette_from_image(wp) if wp else None
+    if not pal:
+        return None
+    a, b = _rgb(pal[0]), _rgb(pal[1])
+    return (a, b) if a and b else None
+
+
+def _mix(a, b, t):
+    return tuple(round(a[i] + (b[i] - a[i]) * t) for i in range(3))
+
+
+def _hex(c):
+    return "#%02x%02x%02x" % c
+
+
+def colours_state():
+    try:
+        return json.loads(COLOUR_STATE.read_text())
+    except (OSError, ValueError):
+        return {}
+
+
+def _ff_recolour(node, code):
+    if isinstance(node, dict):
+        for k, v in node.items():
+            if k in ("keyColor", "outputColor") and isinstance(v, str):
+                node[k] = code
+            else:
+                _ff_recolour(v, code)
+    elif isinstance(node, list):
+        for v in node:
+            _ff_recolour(v, code)
+
+
+def fastfetch_apply_colours(a, b):
+    """Key and title colours (and a text logo's colours) from the wallpaper. Skipped without a fastfetch config."""
+    if not ff_config_path().exists():
+        return False
+    cfg = ff_config()
+    code = "38;2;%d;%d;%d" % a
+    code2 = "38;2;%d;%d;%d" % b
+    _backup(ff_config_path())
+    _ff_recolour(cfg.get("modules", []), code)
+    disp = cfg.setdefault("display", {})
+    col = disp.setdefault("color", {})
+    col.update({"keys": code, "title": code2, "separator": code2})
+    logo = cfg.get("logo")
+    if isinstance(logo, dict) and logo.get("type") != "kitty" and not str(logo.get("source", "")).lower().endswith(tuple(IMAGE_EXT)):
+        logo["color"] = {"1": code, "2": code2}
+    ff_config_path().write_text(json.dumps(cfg, indent=4) + "\n")
+    return True
+
+
+def starship_apply_colours(a, b):
+    """A generated palette (the wallpaper's two colours blended across the prompt's segments). Needs a prompt
+    style that already uses a palette, like the default one. Returns False if it doesn't."""
+    p = starship_config_path()
+    if not p.exists():
+        return False
+    text = p.read_text(errors="replace")
+    st = colours_state()
+    m = re.search(r"(?m)^palette\s*=\s*['\"]([^'\"]+)['\"]", text)
+    if not m:
+        return False
+    orig = st.get("starship_palette") if m[1] == "hyprsidius" else m[1]
+    base = {}
+    tm = re.search(r"(?ms)^\[palettes\.%s\]\s*\n(.*?)(?=^\[|\Z)" % re.escape(orig or ""), text)
+    for ln in (tm[1] if tm else "").splitlines():
+        kv = re.match(r"\s*(\w+)\s*=\s*['\"](#[0-9a-fA-F]{6})['\"]", ln)
+        if kv:
+            base[kv[1]] = kv[2]
+    if not base:
+        return False
+    for i, k in enumerate(SS_ACCENTS):
+        if k in base:
+            base[k] = _hex(_mix(a, b, (i % (SS_SPAN + 1)) / SS_SPAN))
+    text = re.sub(r"(?ms)^\[palettes\.hyprsidius\]\s*\n.*?(?=^\[|\Z)", "", text).rstrip() + "\n"
+    text = re.sub(r"(?m)^palette\s*=.*$", "palette = 'hyprsidius'", text, count=1)
+    block = "\n[palettes.hyprsidius]\n" + "".join(f'{k} = "{v}"\n' for k, v in base.items())
+    _backup(p)
+    p.write_text(text + block)
+    st["starship_palette"] = orig
+    COLOUR_STATE.parent.mkdir(parents=True, exist_ok=True)
+    COLOUR_STATE.write_text(json.dumps(st))
+    return True
+
+
+def sync_colours():
+    """Re-colour fastfetch and Starship from the wallpaper. Returns (ok, message)."""
+    acc = wallpaper_accents()
+    if not acc:
+        return False, "Couldn't read the wallpaper's colours"
+    done = [n for n, f in (("fastfetch", fastfetch_apply_colours), ("Starship", starship_apply_colours)) if f(*acc)]
+    return (True, "Recoloured " + " and ".join(done)) if done else (False, "Nothing to recolour: no fastfetch config, and the prompt style has no palette")
+
+
+def restore_colours():
+    """Put Starship back on the palette it had before; fastfetch colours stay until you pick a logo or restore its backup."""
+    p, st = starship_config_path(), colours_state()
+    if p.exists() and st.get("starship_palette"):
+        t = re.sub(r"(?m)^palette\s*=.*$", "palette = '%s'" % st["starship_palette"], p.read_text(errors="replace"), count=1)
+        t = re.sub(r"(?ms)^\[palettes\.hyprsidius\]\s*\n.*?(?=^\[|\Z)", "", t).rstrip() + "\n"
+        p.write_text(t)
+
+
+def set_follow_colours(on):
+    import core
+    cfg = core.load_config()
+    cfg["term_colours"] = bool(on)
+    core.save_config(cfg)
+    import osdetect
+    if osdetect.current(cfg) not in osdetect.HYPRLAND:
+        import kde
+        kde._units(kde.watcher_needed(cfg))
+    if on:
+        return sync_colours()
+    restore_colours()
+    return True, "Starship is back on its own colours"

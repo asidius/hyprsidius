@@ -29,7 +29,17 @@ def main(argv):
         return run_daemon()
     if cmd == "--kde-borders-sync":  # run by the systemd path unit when the KDE wallpaper changes
         import kde
-        ok, msg = kde.sync_from_wallpaper()
+        import terminal
+        from core import load_config
+        cfg = load_config()
+        ok, msg = kde.sync_from_wallpaper() if cfg.get("kde_borders", {}).get("follow_wallpaper") else (True, "")
+        if cfg.get("term_colours"):
+            ok2, msg2 = terminal.sync_colours()
+            ok, msg = ok and ok2, f"{msg} {msg2}".strip()
+        print(msg)
+        return 0 if ok else 1
+    if cmd == "--term-colours-sync":
+        ok, msg = __import__("terminal").sync_colours()
         print(msg)
         return 0 if ok else 1
     if cmd == "--myterm-fixup":  # after "My terminal setup" copies its files

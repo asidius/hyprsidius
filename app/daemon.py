@@ -155,11 +155,15 @@ def run_daemon():
             time.sleep(4)
             try:
                 a = cfg()["appearance"]
-                if not (a.get("enabled") and a.get("palette") == "wallpaper"):
+                terms = bool(cfg().get("term_colours"))
+                if not (terms or (a.get("enabled") and a.get("palette") == "wallpaper")):
                     last[0] = None
                     continue
                 sig = wallpaper_signature(cfg())
-                if last[0] is not None and sig != last[0] and has_rules_include():
+                if last[0] is not None and sig != last[0] and terms:
+                    import terminal
+                    log("wallpaper changed: terminal colours " + terminal.sync_colours()[1])
+                if last[0] is not None and sig != last[0] and a.get("enabled") and a.get("palette") == "wallpaper" and has_rules_include():
                     write_rules(cfg(), state["profile"])
                     reload_hyprland()
                     log(f"wallpaper changed: borders updated from {sig[0] if sig else 'none'}")

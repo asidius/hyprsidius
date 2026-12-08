@@ -657,6 +657,7 @@ class Window(Adw.ApplicationWindow):
                         ("power", "Power", self.build_power),
                         ("processes", "Programs", self.build_processes),
                         ("vpn", "VPN", lambda: SU.build_vpn(self)),
+                        ("artcraft", "ArtCraft", lambda: __import__("artcraft_ui").build_artcraft(self)),
                         ("tweaks", "Tweaks", lambda: SU.build_tweaks(self)),
                         ("system", "System", lambda: SU.build_system(self)),
                         ("settings", "Settings", self.build_settings)]
@@ -667,6 +668,7 @@ class Window(Adw.ApplicationWindow):
             if self.os == osdetect.CACHY_KDE:
                 sections.append(("vpn", "VPN", lambda: SU.build_vpn(self)))
             sections += [("terminal", "Terminal", self.build_terminal),
+                         ("artcraft", "ArtCraft", lambda: __import__("artcraft_ui").build_artcraft(self)),
                          ("tweaks", "Tweaks", lambda: SU.build_tweaks(self)),
                          ("system", "System", lambda: SU.build_system(self))]
         self.set_title(f"Hyprsidius · {osdetect.LABELS[self.os]}")

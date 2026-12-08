@@ -315,29 +315,40 @@ PATH_UNIT = UNIT_DIR / "hyprsidius-kde-borders.path"
 SVC_UNIT = UNIT_DIR / "hyprsidius-kde-borders.service"
 
 
-def set_follow_wallpaper(on):
-    cfg = load_config()
-    b = dict(BORDER_DEFAULTS, **cfg.get("kde_borders", {}))
-    b["follow_wallpaper"] = bool(on)
-    cfg["kde_borders"] = b
-    save_config(cfg)
+def _units(on):
     run = lambda *a: subprocess.run(["systemctl", "--user", *a], capture_output=True)
     if not on:
         run("disable", "--now", PATH_UNIT.name)
         PATH_UNIT.unlink(missing_ok=True)
         SVC_UNIT.unlink(missing_ok=True)
         run("daemon-reload")
-        return True, "Borders keep the colours you set"
+        return
     UNIT_DIR.mkdir(parents=True, exist_ok=True)
     watch = "\n".join(f"PathChanged={f}" for f in
                       (sorted(XDG_CONFIG.glob("plasma-*-appletsrc")) or [XDG_CONFIG / "plasma-org.kde.plasma.desktop-appletsrc"]))
-    PATH_UNIT.write_text(f"[Unit]\nDescription=Hyprsidius: border colours follow the KDE wallpaper\n\n"
+    PATH_UNIT.write_text(f"[Unit]\nDescription=Hyprsidius: colours follow the KDE wallpaper\n\n"
                          f"[Path]\n{watch}\n\n[Install]\nWantedBy=default.target\n")
-    SVC_UNIT.write_text(f"[Unit]\nDescription=Hyprsidius: border colours from the wallpaper\n\n[Service]\n"
+    SVC_UNIT.write_text(f"[Unit]\nDescription=Hyprsidius: colours from the wallpaper\n\n[Service]\n"
                         f"Type=oneshot\nExecStartPre=/bin/sleep 1\n"
                         f"ExecStart={Path.home() / '.local/bin/hyprsidius'} --kde-borders-sync\n")
     run("daemon-reload")
     run("enable", "--now", PATH_UNIT.name)
+
+
+def watcher_needed(cfg=None):
+    cfg = cfg or load_config()
+    return bool(cfg.get("kde_borders", {}).get("follow_wallpaper") or cfg.get("term_colours"))
+
+
+def set_follow_wallpaper(on):
+    cfg = load_config()
+    b = dict(BORDER_DEFAULTS, **cfg.get("kde_borders", {}))
+    b["follow_wallpaper"] = bool(on)
+    cfg["kde_borders"] = b
+    save_config(cfg)
+    _units(watcher_needed(cfg))
+    if not on:
+        return True, "Borders keep the colours you set"
     return sync_from_wallpaper()
 
 
