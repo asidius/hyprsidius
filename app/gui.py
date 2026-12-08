@@ -607,6 +607,13 @@ class Window(Adw.ApplicationWindow):
         title.append(name)
         header.set_title_widget(title)
         header.pack_start(button("", self.refresh_all, "flat", "view-refresh-symbolic", "Refresh"))
+        # always-visible update button: checks on click; turns into "Update to x.y" when one is waiting
+        self.upd_btn = Gtk.Button(tooltip_text="Check for updates", valign=Gtk.Align.CENTER)
+        self.upd_btn.set_child(Adw.ButtonContent(icon_name="software-update-available-symbolic", label="Updates"))
+        self.upd_btn.add_css_class("flat")
+        self._update_ver = None
+        self.upd_btn.connect("clicked", lambda *_: self.do_update() if self._update_ver else self.check_updates())
+        header.pack_start(self.upd_btn)
         self.os_btn = Gtk.Button(tooltip_text="Which setup's pages to show. Click to switch")
         self.os_btn.add_css_class("flat")
         self.os_btn.connect("clicked", lambda *_: self.pick_setup())
@@ -683,6 +690,7 @@ class Window(Adw.ApplicationWindow):
         self.connect("notify::is-active", self.on_active)
         GLib.timeout_add_seconds(3, lambda: self.sync_switches() or True)
         self.check_updates(quiet=True)
+        GLib.timeout_add_seconds(3 * 3600, lambda: self.check_updates(quiet=True) or True)  # while left open
         self.watch_windows()
 
     # ---- which setup (OS) the pages are for
@@ -723,7 +731,12 @@ class Window(Adw.ApplicationWindow):
         threading.Thread(target=work, daemon=True).start()
 
     def _update_result(self, v, quiet):
+        self._update_ver = v or None
         if v:
+            self.upd_btn.set_child(Adw.ButtonContent(icon_name="software-update-available-symbolic", label=f"Update to {v}"))
+            self.upd_btn.remove_css_class("flat")
+            self.upd_btn.add_css_class("suggested-action")
+            self.upd_btn.set_tooltip_text("Install the new version (your settings are kept)")
             self.banner.set_title(f"Hyprsidius {v} is available. Your settings are kept when you update.")
             self.banner.set_button_label("Update")
             self.banner.set_revealed(True)
@@ -736,6 +749,8 @@ class Window(Adw.ApplicationWindow):
         if getattr(self, "_updating", False):
             return
         self._updating = True
+        self.upd_btn.set_sensitive(False)
+        self.upd_btn.set_child(Adw.ButtonContent(icon_name="content-loading-symbolic", label="Updating…"))
         self.banner.set_title("Updating Hyprsidius…")
         self.banner.set_button_label(None)
         self.banner.set_revealed(True)
@@ -748,6 +763,10 @@ class Window(Adw.ApplicationWindow):
     def _update_done(self, ok, msg):
         from core import run_update, relaunch, latest_version
         self._updating = False
+        self.upd_btn.set_sensitive(True)
+        if ok is not True:
+            self.upd_btn.set_child(Adw.ButtonContent(icon_name="software-update-available-symbolic",
+                                                     label=f"Update to {self._update_ver}" if self._update_ver else "Updates"))
         if ok is None:  # new system packages: needs the sudo password, so use a terminal this once
             self.banner.set_revealed(False)
             if not run_update():
