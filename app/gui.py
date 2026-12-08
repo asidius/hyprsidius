@@ -599,7 +599,7 @@ class Window(Adw.ApplicationWindow):
 
         header = Adw.HeaderBar()
         title = Gtk.Box(spacing=8)
-        logo = Gtk.Image.new_from_icon_name("hyprsidius")
+        logo = Gtk.Image.new_from_icon_name("dev.ptdev.Hyprsidius")
         logo.set_pixel_size(22)
         title.append(logo)
         name = Gtk.Label(label="Hyprsidius")
@@ -2518,7 +2518,7 @@ def run_gui():
     def setup(_a):
         icons = Path(__file__).resolve().parent / "icons"
         Gtk.IconTheme.get_for_display(Gdk.Display.get_default()).add_search_path(str(icons))
-        Gtk.Window.set_default_icon_name("hyprsidius")
+        Gtk.Window.set_default_icon_name("dev.ptdev.Hyprsidius")
         base = Gtk.CssProvider()
         base.load_from_string(".tray-preview-dark { background: #1e1f22; } "
                               ".tray-preview-light { background: #e9e9e9; }")

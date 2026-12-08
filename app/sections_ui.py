@@ -327,7 +327,7 @@ def build_system(win):
             if tray.get_active():
                 auto_tray.parent.mkdir(parents=True, exist_ok=True)
                 auto_tray.write_text("[Desktop Entry]\nType=Application\nName=Hyprsidius tray\n"
-                                     f"Exec={P.home() / '.local/bin/hyprsidius'} --tray\nIcon=hyprsidius\n"
+                                     f"Exec={P.home() / '.local/bin/hyprsidius'} --tray\nIcon=dev.ptdev.Hyprsidius\n"
                                      "NoDisplay=true\nX-GNOME-Autostart-enabled=true\n")
                 start_tray()
             else:

@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <!-- transparent: no tile behind it. Qt-safe (no clip paths or filters) -->
+  <defs>
+    <linearGradient id="pane" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#d8e6f5" stop-opacity="0.55"/>
+      <stop offset="1" stop-color="#9fb4cc" stop-opacity="0.30"/>
+    </linearGradient>
+    <linearGradient id="edge" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.95"/>
+      <stop offset="1" stop-color="#c7d6e6" stop-opacity="0.65"/>
+    </linearGradient>
+    <linearGradient id="beam" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#2ee6d6"/>
+      <stop offset="0.55" stop-color="#3a9bff"/>
+      <stop offset="1" stop-color="#9b6bff"/>
+    </linearGradient>
+  </defs>
+  <!-- thin dark outline under each pane so it reads on light backgrounds too -->
+  <rect x="30" y="38" width="76" height="184" rx="20" fill="none" stroke="#0b0e13" stroke-opacity="0.35" stroke-width="4"/>
+  <rect x="150" y="26" width="76" height="184" rx="20" fill="none" stroke="#0b0e13" stroke-opacity="0.35" stroke-width="4"/>
+  <rect x="30" y="38" width="76" height="184" rx="20" fill="url(#pane)" stroke="url(#edge)" stroke-width="5"/>
+  <rect x="44" y="52" width="28" height="7" rx="3.5" fill="#ffffff" opacity="0.8"/>
+  <rect x="150" y="26" width="76" height="184" rx="20" fill="url(#pane)" stroke="url(#edge)" stroke-width="5"/>
+  <rect x="164" y="40" width="28" height="7" rx="3.5" fill="#ffffff" opacity="0.8"/>
+  <rect x="78" y="100" width="100" height="56" rx="22" fill="#3a9bff" opacity="0.18"/>
+  <rect x="84" y="106" width="88" height="44" rx="17" fill="url(#beam)"/>
+  <rect x="94" y="113" width="48" height="5" rx="2.5" fill="#ffffff" opacity="0.6"/>
+</svg>

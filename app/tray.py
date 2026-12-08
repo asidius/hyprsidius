@@ -178,7 +178,7 @@ def run_tray():
     def item_get(_c, _s, _p, _i, prop):
         ttip = GLib.Variant("(sa(iiay)ss)", ("hyprsidius", [], "Hyprsidius", "Window layouts, scenes and more"))
         vals = {
-            "Category": GLib.Variant("s", "ApplicationStatus"), "Id": GLib.Variant("s", "hyprsidius"),
+            "Category": GLib.Variant("s", "ApplicationStatus"), "Id": GLib.Variant("s", f"hyprsidius-tray-{st['icon']}"),
             "Title": GLib.Variant("s", "Hyprsidius"), "Status": GLib.Variant("s", "Active"),
             "WindowId": GLib.Variant("i", 0), "IconName": GLib.Variant("s", st["icon"]),
             "IconThemePath": GLib.Variant("s", str(icons_dir)),

@@ -60,6 +60,9 @@ ICONS="$HOME/.local/share/icons/hicolor"
 install -Dm644 app/icons/hyprsidius.svg "$ICONS/scalable/apps/hyprsidius.svg"
 install -Dm644 app/icons/hyprsidius-symbolic.svg "$ICONS/symbolic/apps/hyprsidius-symbolic.svg"
 install -Dm644 app/icons/hyprsidius.png "$ICONS/256x256/apps/hyprsidius.png"
+# the same icon under the app id: a name bars and docks haven't cached the old picture under
+install -Dm644 app/icons/hyprsidius.svg "$ICONS/scalable/apps/dev.ptdev.Hyprsidius.svg"
+install -Dm644 app/icons/hyprsidius.png "$ICONS/256x256/apps/dev.ptdev.Hyprsidius.png"
 # every tray style, so bars that look icons up by name (Omarchy's) find the one you picked
 for f in app/icons/hyprsidius-tray-*.svg; do install -Dm644 "$f" "$ICONS/scalable/apps/$(basename "$f")"; done
 command -v gtk-update-icon-cache >/dev/null && gtk-update-icon-cache -f -t "$ICONS" >/dev/null 2>&1 || true
@@ -71,7 +74,7 @@ cat > "$HOME/.local/share/applications/dev.ptdev.Hyprsidius.desktop" <<EOF
 Name=Hyprsidius
 Comment=Set up and tune Omarchy, CachyOS (Hyprland or KDE) and Bazzite
 Exec=$BIN
-Icon=hyprsidius
+Icon=dev.ptdev.Hyprsidius
 StartupWMClass=dev.ptdev.Hyprsidius
 Terminal=false
 Type=Application

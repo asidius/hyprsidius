@@ -139,7 +139,7 @@ def set_kde_shortcut(key):
         KDE_DESKTOP.parent.mkdir(parents=True, exist_ok=True)
         KDE_DESKTOP.write_text("[Desktop Entry]\nType=Application\nName=Replug USB\n"
                                "Comment=Hyprsidius: disconnect and reconnect every USB device\n"
-                               f"Exec={bin_} --usb-replug\nIcon=hyprsidius\nNoDisplay=true\n"
+                               f"Exec={bin_} --usb-replug\nIcon=dev.ptdev.Hyprsidius\nNoDisplay=true\n"
                                f"X-KDE-Shortcuts={kde_key(key)}\n")
     else:
         KDE_DESKTOP.unlink(missing_ok=True)
