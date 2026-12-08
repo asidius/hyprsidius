@@ -23,9 +23,17 @@ def os_release(path="/etc/os-release"):
     return out
 
 
+SHELL_COPY = Path.home() / ".local/share/hyprsidius/omarchy-shell"   # Omarchy's bar on another setup: not Omarchy
+
+
+def _which_real(cmd):
+    p = shutil.which(cmd)
+    return bool(p) and not p.startswith(str(SHELL_COPY))
+
+
 def _is_omarchy():
     return any(p.exists() for p in (Path.home() / ".local/share/omarchy", Path("/usr/share/omarchy"))) \
-        or bool(shutil.which("omarchy-version") or shutil.which("omarchy-menu"))
+        or _which_real("omarchy-version") or _which_real("omarchy-menu")
 
 
 def desktop():

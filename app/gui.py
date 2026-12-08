@@ -661,6 +661,9 @@ class Window(Adw.ApplicationWindow):
                         ("tweaks", "Tweaks", lambda: SU.build_tweaks(self)),
                         ("system", "System", lambda: SU.build_system(self)),
                         ("settings", "Settings", self.build_settings)]
+            if self.os == osdetect.CACHY_HYPR:
+                sections.insert(4, ("omarchyshell", "Omarchy bar",
+                                    lambda: __import__("omarchyshell_ui").build_omarchy_shell(self)))
         else:  # KDE Plasma: CachyOS KDE or Bazzite
             sections = [("noirglass", "Noir Glass", lambda: SU.build_noirglass(self)),
                         ("kdeapps", "Apps", lambda: SU.build_kde_apps(self))]

@@ -14,7 +14,7 @@ import uuid
 from pathlib import Path
 
 APP_ID = "dev.ptdev.Hyprsidius"
-VERSION = "5.19.0"
+VERSION = "5.20.0"
 CONFIG_VERSION = 3  # bump with a migration in _migrate() whenever the settings format changes
 XDG_CONFIG = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
 RUNTIME = Path(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}")
@@ -590,7 +590,7 @@ def current_wallpaper(cfg=None):
         return pick
     prim = cfg.get("primary_monitor") or ""
     path = ""
-    if is_omarchy():  # Omarchy keeps the active wallpaper as a link; it can be a video, which has no colours to read
+    if True:  # Omarchy (or Omarchy's shell on another setup) keeps the active wallpaper as a link; it can be a video
         for link in (Path.home() / ".local/state/omarchy/current/background",
                      XDG_CONFIG / "omarchy/current/background"):
             real = os.path.realpath(link)
@@ -904,6 +904,11 @@ def build_lua(cfg, profile=None):
     if wsb:
         out += ["", "-- Workspace behaviour"] + wsb
 
+    # Omarchy's shell on CachyOS Hyprland (before your own keybinds, so yours still win)
+    from omarchyshell import lua_lines as omarchy_shell_lines
+    osl = omarchy_shell_lines(cfg)
+    if osl:
+        out += [""] + osl
     # your keybind changes: loaded last and each key freed first, so they beat every default
     from keybinds import build as build_keybinds
     kb = build_keybinds(cfg["keybinds"])
@@ -1264,8 +1269,8 @@ THEMES = [{
 
 def is_omarchy():
     """Omarchy sets up its own Hyprland, bar and themes; Noir Glass is built for the CachyOS + Noctalia setup."""
-    return any(p.exists() for p in (Path.home() / ".local/share/omarchy", Path("/usr/share/omarchy"))) \
-        or bool(shutil.which("omarchy-version") or shutil.which("omarchy-menu"))
+    from osdetect import _is_omarchy
+    return _is_omarchy()
 
 
 def theme_blocked(t):

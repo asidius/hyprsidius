@@ -111,6 +111,10 @@ def main(argv):
         fix_theme_gtk4_blur()
         return print("Hyprsidius settings re-applied on top of the theme")
     import actions
+    if cmd == "--omarchy-shell-on":  # the install script's last step
+        ok, msg = __import__("omarchyshell").switch_on(args[0] if args else None)
+        print(msg)
+        return 0 if ok else 1
     if cmd == "--rules":  # rewrite Hyprsidius's rules file from the saved settings and reload if it changed
         from core import load_config, active_profile, write_rules, reload_hyprland
         c = load_config()
