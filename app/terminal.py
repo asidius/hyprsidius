@@ -528,11 +528,25 @@ def wallpaper_accents():
     if not pal:
         return None
     a, b = _rgb(pal[0]), _rgb(pal[1])
-    return (a, b) if a and b else None
+    if not (a and b):
+        return None
+    import colorsys
+    ha, sa, va = colorsys.rgb_to_hsv(*[x / 255 for x in a])
+    hb = colorsys.rgb_to_hsv(*[x / 255 for x in b])[0]
+    d = abs(ha - hb)
+    if sa > 0.15 and min(d, 1 - d) > 0.12:  # the second colour is a different family (orange wallpaper, blue second): stay close
+        b = tuple(round(x * 255) for x in colorsys.hsv_to_rgb((ha + 0.07) % 1.0, sa, va))
+    return a, b
 
 
 def _mix(a, b, t):
-    return tuple(round(a[i] + (b[i] - a[i]) * t) for i in range(3))
+    """Blend through hue (shortest way round), so orange to yellow stays warm and never goes through grey."""
+    import colorsys
+    ha, sa, va = colorsys.rgb_to_hsv(*[x / 255 for x in a])
+    hb, sb, vb = colorsys.rgb_to_hsv(*[x / 255 for x in b])
+    dh = (hb - ha + 0.5) % 1.0 - 0.5
+    r = colorsys.hsv_to_rgb((ha + dh * t) % 1.0, sa + (sb - sa) * t, va + (vb - va) * t)
+    return tuple(round(x * 255) for x in r)
 
 
 def _hex(c):
@@ -617,7 +631,7 @@ def sync_colours():
     if not acc:
         return False, "Couldn't read the wallpaper's colours"
     done = [n for n, f in (("fastfetch", fastfetch_apply_colours), ("Starship", starship_apply_colours)) if f(*acc)]
-    return (True, "Recoloured " + " and ".join(done)) if done else (False, "Nothing to recolour: no fastfetch config, and the prompt style has no palette")
+    return (True, "Recoloured " + " and ".join(done) + " from " + _hex(acc[0]) + " to " + _hex(acc[1])) if done else (False, "Nothing to recolour: no fastfetch config, and the prompt style has no palette")
 
 
 def restore_colours():
