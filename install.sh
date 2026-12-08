@@ -60,6 +60,9 @@ ICONS="$HOME/.local/share/icons/hicolor"
 install -Dm644 app/icons/hyprsidius.svg "$ICONS/scalable/apps/hyprsidius.svg"
 install -Dm644 app/icons/hyprsidius-symbolic.svg "$ICONS/symbolic/apps/hyprsidius-symbolic.svg"
 install -Dm644 app/icons/hyprsidius.png "$ICONS/256x256/apps/hyprsidius.png"
+# every tray style, so bars that look icons up by name (Omarchy's) find the one you picked
+for f in app/icons/hyprsidius-tray-*.svg; do install -Dm644 "$f" "$ICONS/scalable/apps/$(basename "$f")"; done
+command -v gtk-update-icon-cache >/dev/null && gtk-update-icon-cache -f -t "$ICONS" >/dev/null 2>&1 || true
 
 # Named after the app id so bars and docks match the window to its icon
 rm -f "$HOME/.local/share/applications/hyprsidius.desktop"
