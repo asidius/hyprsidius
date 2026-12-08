@@ -2435,19 +2435,10 @@ def glass_css(a):
 
 
 def omarchy_css():
-    """On Omarchy the app takes the compositor's corner radius (0 by default) so it matches its flat, square look."""
-    from core import compositor_rounding
-    r = compositor_rounding()
-    if r is None:
-        r = 0
-    w = r
-    c = min(r, 6)
-    return (f"window, window.background, window.csd, window.solid-csd, window.dialog, window.messagedialog {{ border-radius: {w}px; }}\n"
-            f"headerbar {{ border-radius: {w}px {w}px 0 0; }}\n"
-            f".card, list.boxed-list, .boxed-list, .osd {{ border-radius: {w}px; }}\n"
-            f"button, entry, spinbutton, dropdown, dropdown > button, searchbar, .toast, popover > contents, "
-            f"menu, switch, scale trough, progressbar trough, progressbar progress, row.activatable {{ border-radius: {c}px; }}\n"
-            f"toast {{ border-radius: {c}px; }}\n")
+    """Omarchy draws square windows. Hyprsidius keeps libadwaita's rounded look there, and asks Hyprland to
+    round its own window too (see build_lua), so it doesn't look boxy."""
+    return ("window, window.background, window.csd, window.solid-csd { border-radius: 12px; }\n"
+            ".card, list.boxed-list, .boxed-list { border-radius: 12px; }\n")
 
 
 def apply_omarchy_style():
