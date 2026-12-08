@@ -1,0 +1,11 @@
+[Unit]
+Description=mvpn split tunnel app watcher
+DefaultDependencies=no
+After=local-fs.target
+Before=network-pre.target
+PartOf=mvpnd.service
+
+[Service]
+ExecStart=/usr/bin/python3 /usr/local/lib/mvpn/mvpn-splitd.py
+Restart=on-failure
+RestartSec=1

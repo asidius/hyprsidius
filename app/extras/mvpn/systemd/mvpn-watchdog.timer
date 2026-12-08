@@ -1,0 +1,8 @@
+[Unit]
+Description=mvpn tunnel health check every 30s
+PartOf=mvpnd.service
+
+[Timer]
+OnActiveSec=1min
+OnUnitActiveSec=30s
+AccuracySec=5s

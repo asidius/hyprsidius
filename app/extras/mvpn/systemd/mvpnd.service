@@ -1,0 +1,12 @@
+[Unit]
+Description=mvpn background service (GUI backend)
+# Started on demand when the mvpn app opens (mvpnd.socket) or by autoconnect at boot.
+# Brings up the split tunnel watcher and tunnel health check with it; stopping it stops them.
+Requires=mvpnd.socket
+After=mvpnd.socket local-fs.target
+Wants=mvpn-splitd.service mvpn-watchdog.timer
+
+[Service]
+ExecStart=/usr/bin/python3 /usr/local/lib/mvpn/mvpnd.py
+Restart=on-failure
+RestartSec=1

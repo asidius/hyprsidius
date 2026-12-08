@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=mvpn
+Exec=mvpn-gui --tray
+Icon=mvpn
+Terminal=false
+X-GNOME-Autostart-enabled=true

@@ -656,6 +656,7 @@ class Window(Adw.ApplicationWindow):
                         ("mouse", "Mouse and focus", self.build_mouse),
                         ("power", "Power", self.build_power),
                         ("processes", "Programs", self.build_processes),
+                        ("vpn", "VPN", lambda: SU.build_vpn(self)),
                         ("tweaks", "Tweaks", lambda: SU.build_tweaks(self)),
                         ("system", "System", lambda: SU.build_system(self)),
                         ("settings", "Settings", self.build_settings)]
@@ -663,6 +664,8 @@ class Window(Adw.ApplicationWindow):
             sections = [("noirglass", "Noir Glass", lambda: SU.build_noirglass(self)),
                         ("kdeapps", "Apps", lambda: SU.build_kde_apps(self))]
             sections.append(("gaming", "Gaming", self.build_gaming))
+            if self.os == osdetect.CACHY_KDE:
+                sections.append(("vpn", "VPN", lambda: SU.build_vpn(self)))
             sections += [("terminal", "Terminal", self.build_terminal),
                          ("tweaks", "Tweaks", lambda: SU.build_tweaks(self)),
                          ("system", "System", lambda: SU.build_system(self))]

@@ -1,0 +1,14 @@
+[Unit]
+Description=mvpn lockdown firewall (blocks traffic until VPN connects, if lockdown on)
+DefaultDependencies=no
+After=local-fs.target
+Before=network-pre.target
+Wants=network-pre.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/bin/mvpn _boot
+
+[Install]
+WantedBy=sysinit.target

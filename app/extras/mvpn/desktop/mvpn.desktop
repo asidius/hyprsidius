@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=mvpn
+GenericName=VPN
+Comment=Mullvad VPN with split tunneling
+Exec=mvpn-gui
+Icon=mvpn
+Terminal=false
+Categories=Network;Security;
+Keywords=vpn;mullvad;wireguard;
+StartupWMClass=mvpn

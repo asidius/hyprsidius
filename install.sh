@@ -44,8 +44,10 @@ done
 for f in app/*.sh; do
   install -m755 "$f" "$APP/$(basename "$f")"
 done
-rm -rf "$APP/__pycache__" "$APP/themes" "$APP/icons"
+rm -rf "$APP/__pycache__" "$APP/themes" "$APP/icons" "$APP/extras"
 cp -r app/themes "$APP/themes"
+cp -r app/extras "$APP/extras"
+chmod +x "$APP"/extras/*/*.sh 2>/dev/null || true
 cp -r app/icons "$APP/icons"
 echo "$NEW" > "$APP/VERSION"
 

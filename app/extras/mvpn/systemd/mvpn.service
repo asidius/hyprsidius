@@ -1,0 +1,13 @@
+[Unit]
+Description=Mullvad WireGuard VPN (mvpn autoconnect)
+After=network-online.target mvpn-lockdown.service
+Wants=network-online.target mvpnd.service mvpn-splitd.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/bin/mvpn connect
+ExecStop=/usr/local/bin/mvpn disconnect
+
+[Install]
+WantedBy=multi-user.target

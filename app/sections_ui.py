@@ -527,3 +527,83 @@ def build_kde_apps(win):
         win.toast(f"Installing in {t}" if t else "No terminal found")
     g.add(_bar(_btn("Install selected", go, "suggested-action")))
     return page
+
+
+# ---------------------------------------------------------------- VPN (mvpn)
+def build_vpn(win):
+    import threading
+    import vpn as V
+    page = Adw.PreferencesPage()
+    inst, bund = V.installed_version(), V.bundled_version()
+    g = Adw.PreferencesGroup(title="mvpn",
+                             description="Your Mullvad VPN app: log in with your Mullvad account, pick a server, "
+                                         "split tunnel per app (Discord outside the VPN, for example), kill switch "
+                                         "and lockdown. Closing it turns the VPN and its services off; opening it "
+                                         "starts them again.")
+    page.add(g)
+    if inst:
+        sub = f"Version {inst} installed" + (f" · {bund} is ready to install" if V.update_available() else " · up to date")
+    else:
+        sub = f"Not installed · version {bund} is ready"
+    status = Adw.ActionRow(title="Installed" if inst else "Not installed", subtitle=esc(sub))
+    status.add_prefix(Gtk.Image.new_from_icon_name("network-vpn-symbolic"))
+    g.add(status)
+    if V.official_mullvad_running():
+        _note(g, "The official Mullvad app is running",
+              "mvpn and the official app can't both control the network. Remove the official app first.",
+              "dialog-warning-symbolic")
+    busy = {"on": False}
+    spinner = Adw.Spinner(visible=False) if hasattr(Adw, "Spinner") else Gtk.Spinner(visible=False)
+
+    def run_bg(work, label):
+        if busy["on"]:
+            return
+        busy["on"] = True
+        spinner.set_visible(True)
+        if isinstance(spinner, Gtk.Spinner):
+            spinner.start()
+        status.set_subtitle(label)
+
+        def done(ok, msg):
+            busy["on"] = False
+            win.toast(msg)
+            win.rebuild("vpn")
+        threading.Thread(target=lambda: GLib.idle_add(lambda r=work(): (done(*r), False)[1]), daemon=True).start()
+
+    def do_install():
+        run_bg(V.install, "Installing… enter your password when asked")
+
+    def do_open():
+        win.toast("Opening mvpn" if V.open_app() else "mvpn isn't installed")
+
+    def do_remove():
+        d = Adw.AlertDialog(heading="Remove mvpn?",
+                            body="Disconnects the VPN, turns lockdown off, removes this PC from your Mullvad account "
+                                 "and deletes mvpn.")
+        d.add_response("cancel", "Cancel")
+        d.add_response("remove", "Remove")
+        d.set_response_appearance("remove", Adw.ResponseAppearance.DESTRUCTIVE)
+        d.choose(win, None, lambda dlg, res: dlg.choose_finish(res) == "remove"
+                 and run_bg(V.uninstall, "Removing… enter your password when asked"))
+
+    btns = [spinner]
+    if inst:
+        btns += [_btn("Remove", do_remove)]
+        if V.update_available():
+            btns += [_btn(f"Update to {bund}", do_install)]
+        else:
+            btns += [_btn("Reinstall", do_install)]
+        btns += [_btn("Open mvpn", do_open, "suggested-action")]
+    else:
+        btns += [_btn("Install mvpn", do_install, "suggested-action")]
+    g.add(_bar(*btns))
+
+    info = Adw.PreferencesGroup(title="Good to know")
+    page.add(info)
+    for t, s in (("One password prompt", "Installing, updating and removing each ask once. After that the app "
+                                          "starts its services itself, with no password."),
+                 ("Lockdown", "If lockdown is on, closing mvpn leaves you with no internet until you open it again. "
+                              "That's what lockdown is for."),
+                 ("If something goes wrong", f"The install log is {V.LOG}.")):
+        info.add(Adw.ActionRow(title=t, subtitle=esc(s), subtitle_lines=0))
+    return page
