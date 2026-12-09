@@ -74,8 +74,10 @@ def replug(seconds=3, method=None, audio=None):
 def uhubctl_script():
     from osdetect import pkg_manager
     pm = pkg_manager()
-    if pm == "pacman":
-        return "sudo env OMARCHY_ALLOW_DIRECT_PACMAN=1 pacman -S --needed --noconfirm uhubctl"
+    if pm == "pacman":  # not in the official repos: those first, then the AUR helper you have
+        return ("sudo env OMARCHY_ALLOW_DIRECT_PACMAN=1 pacman -S --needed --noconfirm uhubctl 2>/dev/null || "
+                "{ h=$(command -v paru || command -v yay); [ -n \"$h\" ] && \"$h\" -S --needed --noconfirm uhubctl; } || "
+                "echo 'uhubctl is in the AUR: install paru or yay first.'")
     if pm == "rpm-ostree":
         return "sudo rpm-ostree install --idempotent --allow-inactive uhubctl && echo 'Reboot once to use it.'"
     if pm == "dnf":
