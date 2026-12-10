@@ -38,7 +38,8 @@ class Programs(Page):
         rows = [{"id": "mem", "type": "stat", "title": "Memory in use",
                  "value": f"{used / 1024 ** 3:.1f}", "unit": f"/ {total / 1024 ** 3:.0f} GB" if total else "",
                  "ratio": used / total if total else 0,
-                 "note": f"{used / total:.0%} in use · ✕ asks a program to quit, the red button stops it at once"
+                 "note": f"{used / total:.0%} in use · apps count their fair share of shared memory · "
+                         "✕ asks to quit, red stops it at once"
                          if total else ""},
                 {"id": "bg", "type": "switch", "title": "Show background programs",
                  "subtitle": "Your processes without a window, biggest first", "value": self.bg}]

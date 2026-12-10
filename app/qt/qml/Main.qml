@@ -153,12 +153,15 @@ ApplicationWindow {
         width: 420; height: dcol.implicitHeight + 20; radius: 12
         color: "#e6000000"; border.color: t.accent
         property int fps: 0
-        Timer { running: diag.visible; repeat: true; interval: 1000
-                onTriggered: { diag.fps = win.frames; win.frames = 0 } }
+        property string mem: ""
+        Timer { running: diag.visible; repeat: true; interval: 1000; triggeredOnStart: true
+                onTriggered: { diag.fps = win.frames; win.frames = 0; diag.mem = hs.memInfo() } }
         Column {
             id: dcol; x: 12; y: 10; width: parent.width - 24; spacing: 4
             Label { text: "FPS " + diag.fps + "   (scroll to see it under load)"; color: t.text; font.family: t.mono; font.pixelSize: 12 }
             Label { text: hs.renderInfo; color: t.text; font.family: t.mono; font.pixelSize: 11; wrapMode: Text.WrapAnywhere; width: parent.width }
+            Label { text: diag.mem; color: t.text; font.family: t.mono; font.pixelSize: 11
+                    wrapMode: Text.WordWrap; width: parent.width }
             Label { text: "wheel " + win.wheelInfo; color: t.text; font.family: t.mono; font.pixelSize: 11; wrapMode: Text.WrapAnywhere; width: parent.width }
             Label { text: "screen " + Screen.width + "×" + Screen.height + " @" + Screen.devicePixelRatio + "x · refresh " + Math.round(Screen.refreshRate || 0) + " Hz"
                     color: t.dim; font.family: t.mono; font.pixelSize: 11 }

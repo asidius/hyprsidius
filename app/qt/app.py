@@ -234,6 +234,14 @@ class Bridge(QObject):
         on = mode == "on" or (mode == "theme" and core.installed_theme() is not None)
         return max(0.15, min(0.95, float(c.get("glass_opacity", 0.55)))) if on else 1.0
 
+    @Slot(result=str)
+    def memInfo(self):
+        from procinfo import _pss, mem_parts
+        m = mem_parts()
+        mb = lambda b: f"{b / 2**20:.0f}"
+        return (f"memory {mb(m['total'])} MB resident = own {mb(m['own'])} · libraries {mb(m['libraries'])} · "
+                f"graphics {mb(m['graphics'])} · fair share {mb(_pss(os.getpid()))} MB")
+
     @Slot(str, result="QVariantList")
     def sections(self, key):
         try:

@@ -22,6 +22,40 @@ def _rss(pid):
         return 0
 
 
+def _pss(pid):
+    """A process's fair share of memory: its own, plus its share of libraries and graphics buffers it uses
+    together with other programs (a library ten programs load counts a tenth here). Falls back to RSS."""
+    try:
+        for ln in open(f"/proc/{pid}/smaps_rollup"):
+            if ln.startswith("Pss:"):
+                return int(ln.split()[1]) * 1024
+    except (OSError, ValueError, IndexError):
+        pass
+    return _rss(pid)
+
+
+def mem_parts(pid="self"):
+    """Where one process's memory goes, in bytes: {own, libraries, graphics, total} (resident)."""
+    parts = {"own": 0, "libraries": 0, "graphics": 0}
+    kind = "own"
+    try:
+        for ln in open(f"/proc/{pid}/smaps"):
+            f = ln.split()
+            if not f:
+                continue
+            if "-" in f[0] and len(f) >= 5 and not f[0].endswith(":"):   # a mapping's header line
+                path = f[5] if len(f) > 5 else ""
+                kind = ("graphics" if path.startswith("/dev/dri") or "drm" in path or "i915" in path
+                        or "amdgpu" in path else "libraries" if path.startswith("/") and ".so" in path
+                        else "own")
+            elif f[0] == "Rss:":
+                parts[kind] += int(f[1]) * 1024
+    except OSError:
+        pass
+    parts["total"] = sum(parts.values())
+    return parts
+
+
 def _comm(pid):
     try:
         return Path(f"/proc/{pid}/comm").read_text().strip()
@@ -76,7 +110,7 @@ def _tree_rss(pid, kids):
         seen.add(p)
         if p != pid and _SID.get(p) == p and _SID.get(pid) != p:
             continue  # started its own session: a separate program
-        total += _rss(p)
+        total += _pss(p)
         todo += kids.get(p, [])
     return total
 
