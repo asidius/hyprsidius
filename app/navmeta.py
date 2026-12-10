@@ -17,7 +17,7 @@ NAV = {  # page key: (icon, group)
     "terminal": ("utilities-terminal-symbolic", "Apps and gaming"),
     "artcraft": ("applications-graphics-symbolic", "Apps and gaming"),
     "power": ("system-shutdown-symbolic", "System"),
-    "processes": ("utilities-system-monitor-symbolic", "System"),
+    "processes": ("utilities-system-monitor-symbolic|org.gnome.SystemMonitor-symbolic|speedometer-symbolic|view-list-bullet-symbolic|view-list-symbolic", "System"),
     "vpn": ("network-vpn-symbolic", "System"),
     "tweaks": ("applications-engineering-symbolic", "System"),
     "system": ("computer-symbolic", "System"),

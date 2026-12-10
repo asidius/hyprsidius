@@ -84,6 +84,8 @@ ApplicationWindow {
             if (s.title || s.desc || (s.actions || []).length)
                 flat.push({ kind: "head", key: "h" + si + ":" + s.title, rid: "", json: JSON.stringify(s),
                             first: false, last: false })
+            else if (si > 0)
+                flat.push({ kind: "gap", key: "g" + si, rid: "", json: "{}", first: false, last: false })
             for (let i = 0; i < n; i++) {
                 const r = s.rows[i]
                 flat.push({ kind: "row", key: "r" + si + ":" + r.id, rid: r.id, json: JSON.stringify(r),
@@ -248,6 +250,7 @@ ApplicationWindow {
                     spacing: 1
                     boundsBehavior: Flickable.StopAtBounds
                     section.property: "group"
+                    WheelScroll { view: navList }
                     section.delegate: Item {
                         required property string section
                         width: navList.width; height: 34
@@ -366,6 +369,10 @@ ApplicationWindow {
             cacheBuffer: 800
             boundsBehavior: Flickable.StopAtBounds
             readonly property real colW: Math.min(width - 72, 780)
+            flickDeceleration: 4000
+            maximumFlickVelocity: 6000
+            reuseItems: true
+            WheelScroll { view: list }
             readonly property real colX: (width - colW) / 2
             ScrollBar.vertical: ScrollBar {
                 visible: list.contentHeight > list.height + 1
@@ -402,7 +409,7 @@ ApplicationWindow {
                 required property bool last
                 readonly property var info: JSON.parse(json)
                 width: list.width
-                height: kind === "head" ? head.height : rowItem.height
+                height: kind === "head" ? head.height : kind === "gap" ? 16 : rowItem.height
 
                 // ---- section heading: SMALL CAPS ──────── actions
                 Item {
@@ -505,7 +512,6 @@ ApplicationWindow {
         readonly property bool clickable: on && (row.nav || type === "expander" || type === "check" || type === "option")
         implicitHeight: body.item ? body.item.implicitHeight : 60
         height: implicitHeight
-        clip: true
 
         function click() {
             if (!clickable) return
@@ -513,14 +519,23 @@ ApplicationWindow {
             else act(row.id, "")
         }
 
-        // one rounded panel per section: each row draws its slice of it
-        Rectangle {
-            x: 0; width: parent.width
-            y: ri.first ? 0 : -20
-            height: parent.height + (ri.first ? 0 : 20) + (ri.last ? 0 : 20)
+        // one rounded panel per section: each row draws its slice of it. No clipping: clipped items
+        // can't be batched by the renderer, which is what made long pages heavy to scroll.
+        Rectangle {   // rounded ends (first and last rows) carry the border
+            visible: ri.first || ri.last
+            anchors.fill: parent
             radius: 16
             color: t.raised
             border.width: 1; border.color: t.line2
+        }
+        Rectangle {   // squares off the side that joins the next or previous row
+            visible: !(ri.first && ri.last)
+            x: 0; width: parent.width
+            y: ri.first ? parent.height / 2 : 0
+            height: ri.first || ri.last ? parent.height / 2 : parent.height
+            color: t.raised
+            Rectangle { width: 1; height: parent.height; color: t.line2 }
+            Rectangle { x: parent.width - 1; width: 1; height: parent.height; color: t.line2 }
         }
         Rectangle {   // hover and search flash
             id: hl
@@ -881,6 +896,30 @@ ApplicationWindow {
     }
 
     // ================================================================ controls
+    // Mouse wheel: about three lines per notch with a short glide; touchpads scroll one to one.
+    component WheelScroll: WheelHandler {
+        id: wh
+        property Flickable view
+        target: null
+        acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+        function clamp(y) { return Math.max(view.originY, Math.min(view.originY + view.contentHeight - view.height, y)) }
+        onWheel: ev => {
+            if (view.contentHeight <= view.height) return
+            if (ev.pixelDelta.y !== 0) {   // touchpad
+                glide.stop()
+                view.contentY = wh.clamp(view.contentY - ev.pixelDelta.y)
+                return
+            }
+            const from = glide.running ? glide.to : view.contentY
+            glide.stop()
+            glide.to = wh.clamp(from - ev.angleDelta.y * 1.25)
+            glide.start()
+        }
+        property NumberAnimation glide: NumberAnimation {
+            target: wh.view; property: "contentY"; duration: 160; easing.type: Easing.OutCubic
+        }
+    }
+
     component Tag: Rectangle {
         property alias text: tl.text
         property color tint: t.accent
@@ -1065,7 +1104,7 @@ ApplicationWindow {
                 text: st.val.toFixed(st.digits)
                 color: t.text; font.family: t.mono; font.pixelSize: 13
                 selectByMouse: true; selectionColor: t.accent; selectedTextColor: t.accentText
-                validator: DoubleValidator { bottom: st.row.min; top: st.row.max; decimals: st.digits }
+                validator: DoubleValidator { bottom: st.row.min || 0; top: st.row.max || 0; decimals: st.digits }
                 onEditingFinished: { const v = parseFloat(text); if (!isNaN(v)) st.send(v); else text = st.val.toFixed(st.digits) }
             }
             Label { visible: !!st.row.unit; text: st.row.unit || ""; color: t.faint; font.family: t.mono
