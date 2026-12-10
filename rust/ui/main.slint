@@ -742,7 +742,7 @@ export component MainWindow inherits Window {
                         animate border-color { duration: 140ms; }
                         HorizontalLayout {
                             padding-left: 12px; padding-right: 8px; spacing: 6px;
-                            Image { source: T.search; width: 15px; colorize: search.has-focus ? T.accent : T.faint; }
+                            VerticalLayout { alignment: center; Image { source: T.search; width: 15px; height: 15px; image-fit: contain; colorize: search.has-focus ? T.accent : T.faint; } }
                             Rectangle {
                                 horizontal-stretch: 1;
                                 search := TextInput {
@@ -753,10 +753,10 @@ export component MainWindow inherits Window {
                                 }
                                 if search.text == "": Text { text: "Search settings"; color: T.faint; font-size: 13px; vertical-alignment: center; x: 0; }
                             }
-                            if search.text == "": Rectangle {
+                            if search.text == "": VerticalLayout { alignment: center; Rectangle {
                                 width: kl.preferred-width + 10px; height: 20px; border-radius: 5px; background: T.line2; border-width: 1px; border-color: T.line;
-                                kl := Text { text: "^F"; color: T.faint; font-family: T.mono; font-size: 10px; }
-                            }
+                                kl := Text { text: "^F"; color: T.faint; font-family: T.mono; font-size: 10px; horizontal-alignment: center; vertical-alignment: center; }
+                            } }
                         }
                     }
                     // ---- pages, grouped
@@ -778,7 +778,7 @@ export component MainWindow inherits Window {
                                     animate background { duration: 120ms; }
                                     HorizontalLayout {
                                         padding-left: 12px; padding-right: 30px; spacing: 12px;
-                                        Image { source: n.icon; width: 16px; colorize: nr.sel ? T.accent : T.dim; }
+                                        VerticalLayout { alignment: center; Image { source: n.icon; width: 16px; height: 16px; image-fit: contain; colorize: nr.sel ? T.accent : T.dim; } }
                                         Text { text: n.title; color: nr.sel ? T.text : T.text.transparentize(0.2); font-size: 13px; font-weight: nr.sel ? 600 : 400;
                                                overflow: elide; vertical-alignment: center; horizontal-stretch: 1; }
                                     }

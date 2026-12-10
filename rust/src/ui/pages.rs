@@ -26,7 +26,7 @@ pub fn nav(k: &str) -> (&'static str, &'static str) {
         "apps" | "kdeapps" => ("view-app-grid-symbolic", "Apps and gaming"), "gaming" => ("input-gaming-symbolic", "Apps and gaming"),
         "terminal" => ("utilities-terminal-symbolic", "Apps and gaming"), "artcraft" => ("applications-graphics-symbolic", "Apps and gaming"),
         "power" => ("system-shutdown-symbolic", "System"),
-        "processes" => ("utilities-system-monitor-symbolic|org.gnome.SystemMonitor-symbolic|speedometer-symbolic|view-list-bullet-symbolic|view-list-symbolic", "System"),
+        "processes" => ("view-list-bullet-symbolic|view-list-symbolic|utilities-system-monitor-symbolic", "System"),
         "vpn" => ("network-vpn-symbolic", "System"), "tweaks" => ("applications-engineering-symbolic", "System"), "system" => ("computer-symbolic", "System"),
         _ => ("emblem-system-symbolic", "System"),
     }
