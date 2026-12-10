@@ -934,9 +934,11 @@ ApplicationWindow {
         onWheel: ev => {
             win.lastWheel = Date.now()
             win.wheelInfo = "angle " + ev.angleDelta.y + " · pixel " + ev.pixelDelta.y + " · device " +
-                            (ev.device ? ev.device.type + " " + ev.device.name : "?") + " · moved to " + Math.round(view.contentY)
+                            (ev.device ? ev.device.type + " " + ev.device.name : "?") + " · phase " + ev.phase + " · at " + Math.round(view.contentY)
             if (view.contentHeight <= view.height) return
-            const pad = ev.device && ev.device.type === PointerDevice.TouchPad
+            // Qt on Hyprland labels a plain mouse as a touchpad, so go by how the event behaves: a
+            // touchpad scroll comes in phases (begin, update, end); a wheel notch has none
+            const pad = ev.phase !== Qt.NoScrollPhase
             if (pad && ev.pixelDelta.y !== 0) {   // touchpad
                 glide.stop()
                 view.contentY = wh.clamp(view.contentY - ev.pixelDelta.y)

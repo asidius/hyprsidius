@@ -128,7 +128,13 @@ class Bridge(QObject):
                 except Exception as e:
                     self._render = f"OpenGL · {e}"
                 self.renderChanged.emit()
-            win.beforeRendering.connect(gl, Qt.DirectConnection | Qt.SingleShotConnection)
+            done = []
+
+            def once():
+                if not done:
+                    done.append(1)
+                    gl()
+            win.beforeRendering.connect(once, Qt.DirectConnection)
         loop = os.environ.get("QSG_RENDER_LOOP") or ""
         self._render += f" · {QGuiApplication.platformName()}" + (f" · loop {loop}" if loop else "")
         self.renderChanged.emit()
@@ -446,10 +452,16 @@ def run(argv, start_page=None):
     engine.load(QUrl.fromLocalFile(str(HERE / "qml" / "Main.qml")))
     if not engine.rootObjects():
         return 1
-    try:
-        bridge.watch_render(engine.rootObjects()[0])
-    except Exception as e:
-        bridge._render = f"unknown ({e})"
+    root = engine.rootObjects()[0]
+
+    def watch():   # once the first frame is drawn, the renderer can be asked what it is
+        try:
+            root.frameSwapped.disconnect(watch)
+            bridge.watch_render(root)
+        except Exception as e:
+            bridge._render = f"unknown ({e})"
+            bridge.renderChanged.emit()
+    root.frameSwapped.connect(watch)
     bridge.check_updates(True)
     upd = QTimer()
     upd.timeout.connect(lambda: bridge.check_updates(True))
