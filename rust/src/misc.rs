@@ -201,8 +201,10 @@ pub fn cachy_update_fix_job() -> Option<String> {
 fn mimeapps() -> PathBuf { paths::xdg_config().join("mimeapps.list") }
 
 /// The [Default Applications] section of mimeapps.list, in order.
-fn read_defaults() -> Vec<(String, String)> {
-    let Ok(t) = std::fs::read_to_string(mimeapps()) else { return vec![] };
+fn read_defaults() -> Vec<(String, String)> { read_defaults_in(&mimeapps()) }
+
+fn read_defaults_in(f: &std::path::Path) -> Vec<(String, String)> {
+    let Ok(t) = std::fs::read_to_string(f) else { return vec![] };
     let mut out = vec![];
     let mut on = false;
     for l in t.lines() {
@@ -220,11 +222,13 @@ fn read_defaults() -> Vec<(String, String)> {
 }
 
 /// Write the [Default Applications] section, keeping every other section as it was.
-pub fn write_defaults(set: &[(String, String)]) -> std::io::Result<()> {
-    let f = mimeapps();
+pub fn write_defaults(set: &[(String, String)]) -> std::io::Result<()> { write_defaults_in(&mimeapps(), set) }
+
+pub fn write_defaults_in(f: &std::path::Path, set: &[(String, String)]) -> std::io::Result<()> {
+    let f = f.to_path_buf();
     let text = std::fs::read_to_string(&f).unwrap_or_default();
     let mut out: Vec<String> = vec![];
-    let mut cur: Vec<(String, String)> = read_defaults();
+    let mut cur: Vec<(String, String)> = read_defaults_in(&f);
     for (k, v) in set {
         if let Some(e) = cur.iter_mut().find(|(kk, _)| kk == k) { e.1 = v.clone(); } else { cur.push((k.clone(), v.clone())); }
     }

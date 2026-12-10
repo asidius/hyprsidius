@@ -1,0 +1,207 @@
+//! Bash scripts for the Tweaks page, the same text as the Python version (generated from it once).
+
+pub const HEAD: &str = r####"#!/usr/bin/env bash
+# Hyprsidius: CachyOS performance stack on Omarchy. No kernel or boot changes.
+set -uo pipefail
+LOG="$HOME/.cache/hyprsidius/tweaks-$(date +%Y%m%d-%H%M%S).log"
+mkdir -p "$(dirname "$LOG")"
+exec > >(tee -a "$LOG") 2>&1
+FAILS=()
+say(){ printf '\n\033[1;97m:: %s\033[0m\n' "$*"; }
+ok(){ printf '\033[1;32m  ok\033[0m %s\n' "$*"; }
+warn(){ printf '\033[1;33m  !!\033[0m %s\n' "$*"; FAILS+=("$*"); }
+# Omarchy blocks "pacman -Syu" style commands unless this is set
+PAC(){ sudo env OMARCHY_ALLOW_DIRECT_PACMAN=1 pacman "$@"; }
+has(){ pacman -Qq "$1" >/dev/null 2>&1; }
+inrepo(){ pacman -Si "$1" >/dev/null 2>&1; }
+# answers pacman's questions with "yes" (a limited supply, so an unexpected menu can't loop forever)
+answer_yes(){ yes 2>/dev/null | head -n 400 | "$@"; local rc=${PIPESTATUS[2]}; return "$rc"; }
+
+echo "Hyprsidius tweaks for Omarchy. Enter your password once; the rest runs on its own."
+echo "Log: $LOG"
+sudo -v || { echo "No password given. Nothing was changed."; exit 1; }
+( while kill -0 $$ 2>/dev/null; do sudo -n true 2>/dev/null; sleep 45; done ) &
+
+if [ ! -f /etc/pacman.conf ] || ! command -v pacman >/dev/null; then echo "This isn't an Arch/Omarchy system."; exit 1; fi
+free_g=$(df --output=avail -BG / | tail -1 | tr -dc 0-9)
+if [ "${free_g:-0}" -lt 10 ]; then echo "Only ${free_g} GiB free on /. Omarchy needs 10 GiB for updates; free some space first."; exit 1; fi
+if command -v snapper >/dev/null; then
+  say "Snapshot before changes"
+  sudo snapper -c root create -d "hyprsidius tweaks $(date +%F)" && ok "snapshot made (Limine > Snapshots to roll back)" || warn "snapshot failed"
+fi
+STOP_PKGS=0
+"####;
+pub const STEP_REPOS: &str = r####"
+say "CachyOS repositories"
+if grep -q '^\[cachyos' /etc/pacman.conf; then
+  ok "already added"
+else
+  has tealdeer && { PAC -Rns --noconfirm tealdeer && ok "removed tealdeer (conflicts with CachyOS's tldr)"; }
+  tmp=$(mktemp -d)
+  if (cd "$tmp" && curl -fsSLO https://mirror.cachyos.org/cachyos-repo.tar.xz && tar xf cachyos-repo.tar.xz \
+      && cd cachyos-repo && answer_yes sudo env OMARCHY_ALLOW_DIRECT_PACMAN=1 ./cachyos-repo.sh); then
+    ok "repos added"
+  else
+    warn "adding the CachyOS repos failed; package steps skipped"; STOP_PKGS=1
+  fi
+  rm -rf "$tmp"
+fi
+if [ "$STOP_PKGS" = 0 ]; then
+  say "Repo order: CachyOS first, multilib on, Omarchy's repo last"
+  sudo "$HS_BIN" --pacman-order /etc/pacman.conf || warn "could not reorder /etc/pacman.conf"
+  say "Updating to CachyOS builds (large download)"
+  if answer_yes PAC -Syu; then ok "system updated"; else warn "update stopped; run 'omarchy update' to see why"; STOP_PKGS=1; fi
+  command -v omarchy-migrate >/dev/null && { omarchy-migrate || warn "omarchy-migrate reported a problem"; }
+  n=$(pacman -Sl cachyos cachyos-znver4 cachyos-core-znver4 cachyos-extra-znver4 2>/dev/null | grep -c '\[installed\]')
+  ok "$n installed packages now come from CachyOS"
+fi
+"####;
+pub const STEP_GAMING: &str = r####"
+if [ "$STOP_PKGS" = 0 ]; then
+  say "Gaming packages"
+  pk=(cachyos-gaming-meta)
+  for p in proton-cachyos-slr proton-cachyos; do inrepo "$p" && { pk+=("$p"); break; }; done
+  if inrepo cachyos-gaming-meta; then
+    PAC -S --needed --noconfirm "${pk[@]}" && ok "${pk[*]}" || warn "gaming packages failed"
+  else warn "cachyos-gaming-meta not found (are the CachyOS repos added?)"; fi
+fi
+"####;
+pub const STEP_SCHEDULER: &str = r####"
+if [ "$STOP_PKGS" = 0 ]; then
+  say "sched-ext schedulers"
+  PAC -S --needed --noconfirm scx-scheds scx-tools && ok "scx-scheds, scx-tools" || warn "scx packages failed"
+  sudo mkdir -p /etc/scx_loader
+  if [ "$HS_SCHED" = lavd ]; then
+    printf '# hyprsidius-tweaks\ndefault_sched = "scx_lavd"\ndefault_mode = "Auto"\n\n[scheds.scx_lavd]\nauto_mode = ["--autopower"]\ngaming_mode = ["--performance"]\n' \
+      | sudo tee /etc/scx_loader/config.toml >/dev/null
+    ok "scx_lavd runs all the time"
+  else
+    printf '# hyprsidius-tweaks\n# No default scheduler: BORE, like stock CachyOS. game-performance can still switch modes.\ndefault_mode = "Auto"\n\n[scheds.scx_lavd]\nauto_mode = ["--autopower"]\ngaming_mode = ["--performance"]\n' \
+      | sudo tee /etc/scx_loader/config.toml >/dev/null
+    ok "no default scheduler (BORE)"
+  fi
+  sudo systemctl enable --now scx_loader.service >/dev/null 2>&1 && ok "scx_loader running" || warn "scx_loader didn't start"
+fi
+"####;
+pub const STEP_PERF: &str = r####"
+if [ "$STOP_PKGS" = 0 ]; then
+  say "CachyOS system tuning"
+  for s in tlp tuned; do systemctl is-active -q "$s" 2>/dev/null && { sudo systemctl disable --now "$s" && ok "turned off $s (clashes with power-profiles-daemon)"; }; done
+  pk=(cachyos-settings power-profiles-daemon ananicy-cpp)
+  inrepo cachyos-ananicy-rules && pk+=(cachyos-ananicy-rules)
+  PAC -S --needed --noconfirm "${pk[@]}" && ok "${pk[*]}" || warn "tuning packages failed (a file clash with Omarchy? see the log)"
+  for s in power-profiles-daemon ananicy-cpp systemd-oomd; do
+    sudo systemctl enable --now "$s" >/dev/null 2>&1 && ok "$s running" || warn "$s didn't start"
+  done
+fi
+"####;
+pub const STEP_SWAP: &str = r####"
+say "Swap: zram, zswap off"
+if swapon --show=NAME --noheadings | grep -q zram; then
+  ok "zram already in use"
+elif [ "$STOP_PKGS" = 0 ]; then
+  PAC -S --needed --noconfirm zram-generator >/dev/null && ok "zram-generator"
+  if [ ! -f /usr/lib/systemd/zram-generator.conf ] && [ ! -f /etc/systemd/zram-generator.conf ]; then
+    printf '# hyprsidius-tweaks\n[zram0]\ncompression-algorithm = zstd\nzram-size = ram\nswap-priority = 100\nfs-type = swap\n' \
+      | sudo tee /etc/systemd/zram-generator.conf >/dev/null
+  fi
+  sudo systemctl daemon-reload
+  sudo systemctl start systemd-zram-setup@zram0.service && ok "zram0 on" || warn "zram didn't start"
+fi
+echo 'w- /sys/module/zswap/parameters/enabled - - - - N' | sudo tee /etc/tmpfiles.d/hyprsidius-zswap.conf >/dev/null
+echo N | sudo tee /sys/module/zswap/parameters/enabled >/dev/null 2>&1 && ok "zswap off (and at every boot)"
+swapon --show
+"####;
+pub const STEP_SHADER: &str = r####"
+say "Shader cache"
+mkdir -p "$HOME/.config/environment.d"
+f="$HOME/.config/environment.d/gaming.conf"
+if grep -q '^MESA_SHADER_CACHE_MAX_SIZE=' "$f" 2>/dev/null; then sed -i 's/^MESA_SHADER_CACHE_MAX_SIZE=.*/MESA_SHADER_CACHE_MAX_SIZE=12G/' "$f"
+else echo 'MESA_SHADER_CACHE_MAX_SIZE=12G' >> "$f"; fi
+ok "12G (after your next login)"
+"####;
+pub const STEP_VRR: &str = r####"
+say "VRR and tearing"
+f="$HOME/.config/hypr/looknfeel.lua"
+if [ -f "$f" ] && grep -q 'hyprsidius-tweaks-vrr' "$f"; then ok "already set"
+elif [ -d "$HOME/.config/hypr" ]; then
+  printf '\n-- hyprsidius-tweaks-vrr: match the CachyOS baseline\nhl.config({\n  general = { allow_tearing = false },\n  misc = { vrr = 3 },  -- 3 = fullscreen games and video only\n})\n' >> "$f"
+  ok "vrr 3, no tearing (Hyprland reloads on save)"
+else warn "no ~/.config/hypr folder"; fi
+"####;
+pub const TAIL: &str = r####"
+say "Check"
+printf '  kernel      %s\n' "$(uname -r)"
+printf '  power       %s\n' "$(powerprofilesctl get 2>/dev/null || echo n/a)"
+printf '  swappiness  %s\n' "$(sysctl -n vm.swappiness)"
+printf '  zswap       %s\n' "$(cat /sys/module/zswap/parameters/enabled 2>/dev/null)"
+printf '  nvme sched  %s\n' "$(cat /sys/block/nvme0n1/queue/scheduler 2>/dev/null || echo n/a)"
+printf '  hugepages   %s\n' "$(cat /sys/kernel/mm/transparent_hugepage/enabled 2>/dev/null)"
+command -v scxctl >/dev/null && printf '  scheduler   %s\n' "$(scxctl get 2>/dev/null || echo none)"
+echo
+echo "Steam launch option for each game (sets performance mode while it runs):"
+echo "    game-performance %command%"
+echo "Reboot once so the I/O scheduler, hugepages and environment changes apply."
+if [ ${#FAILS[@]} -eq 0 ]; then printf '\n\033[1;32mAll done.\033[0m\n'
+else printf '\n\033[1;33m%d step(s) need a look:\033[0m\n' "${#FAILS[@]}"; printf '  - %s\n' "${FAILS[@]}"; fi
+echo "Log: $LOG"
+"####;
+pub const UNDO: &str = r####"#!/usr/bin/env bash
+# Hyprsidius: undo the Omarchy tweaks (the guide's rollback, without kernel steps).
+set -uo pipefail
+LOG="$HOME/.cache/hyprsidius/tweaks-undo-$(date +%Y%m%d-%H%M%S).log"
+mkdir -p "$(dirname "$LOG")"
+exec > >(tee -a "$LOG") 2>&1
+say(){ printf '\n\033[1;97m:: %s\033[0m\n' "$*"; }
+ok(){ printf '\033[1;32m  ok\033[0m %s\n' "$*"; }
+warn(){ printf '\033[1;33m  !!\033[0m %s\n' "$*"; }
+PAC(){ sudo env OMARCHY_ALLOW_DIRECT_PACMAN=1 pacman "$@"; }
+answer_yes(){ yes 2>/dev/null | head -n 400 | "$@"; local rc=${PIPESTATUS[2]}; return "$rc"; }
+echo "Undo Hyprsidius tweaks. Enter your password once."
+sudo -v || { echo "No password given. Nothing was changed."; exit 1; }
+( while kill -0 $$ 2>/dev/null; do sudo -n true 2>/dev/null; sleep 45; done ) &
+command -v snapper >/dev/null && sudo snapper -c root create -d "hyprsidius before undo $(date +%F)" >/dev/null && ok "snapshot made"
+
+say "Scheduler"
+sudo systemctl disable --now scx_loader.service >/dev/null 2>&1 && ok "scx_loader off (back to BORE)"
+grep -q hyprsidius-tweaks /etc/scx_loader/config.toml 2>/dev/null && sudo rm -f /etc/scx_loader/config.toml
+
+say "Shader cache"
+f="$HOME/.config/environment.d/gaming.conf"
+[ -f "$f" ] && sed -i '/^MESA_SHADER_CACHE_MAX_SIZE=12G$/d' "$f" && ok "removed"
+[ -f "$f" ] && [ ! -s "$f" ] && rm -f "$f"
+
+say "zram and zswap"
+sudo rm -f /etc/tmpfiles.d/hyprsidius-zswap.conf && ok "zswap setting removed (default again after reboot)"
+if grep -q hyprsidius-tweaks /etc/systemd/zram-generator.conf 2>/dev/null; then
+  sudo rm -f /etc/systemd/zram-generator.conf && sudo systemctl daemon-reload && ok "zram config removed (gone after reboot)"
+fi
+
+say "VRR and tearing"
+f="$HOME/.config/hypr/looknfeel.lua"
+if [ -f "$f" ] && grep -q hyprsidius-tweaks-vrr "$f"; then
+  "$HS_BIN" --strip-vrr "$f"
+  ok "removed from looknfeel.lua"
+fi
+
+say "Services"
+sudo systemctl disable --now ananicy-cpp >/dev/null 2>&1 && ok "ananicy-cpp off"
+"####;
+pub const UNDO_REPOS: &str = r####"
+say "CachyOS repos (back to Arch builds)"
+if grep -q '^\[cachyos' /etc/pacman.conf; then
+  tmp=$(mktemp -d)
+  if (cd "$tmp" && curl -fsSLO https://mirror.cachyos.org/cachyos-repo.tar.xz && tar xf cachyos-repo.tar.xz \
+      && cd cachyos-repo && answer_yes sudo env OMARCHY_ALLOW_DIRECT_PACMAN=1 ./cachyos-repo.sh --remove); then
+    ok "repos removed"
+    answer_yes PAC -Syuu && ok "packages back to Arch builds" || warn "downgrade stopped: run 'omarchy update'"
+    command -v omarchy-migrate >/dev/null && omarchy-migrate
+  else warn "removing the repos failed"; fi
+  rm -rf "$tmp"
+else ok "not added"; fi
+"####;
+pub const UNDO_TAIL: &str = r####"
+echo
+echo "Installed packages (cachyos-settings, gaming-meta, ...) stay; remove them with pacman if you want."
+echo "Reboot to finish. Log: $LOG"
+"####;

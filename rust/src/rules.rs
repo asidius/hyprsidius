@@ -135,7 +135,7 @@ fn ws_str(r: &Value) -> String {
 // ---------------------------------------------------------------- Omarchy's shell on another setup
 pub fn shell_dir() -> std::path::PathBuf { paths::home().join(".local/share/hyprsidius/omarchy-shell") }
 
-pub const SHELL_BINDS: [(&str, &str, &str); 7] = [
+pub const SHELL_BINDS: [(&str, &str, &str); 12] = [
     ("SUPER + SPACE", "Omarchy menu", "omarchy-menu toggle root"),
     ("SUPER + ALT + SPACE", "Apps", "omarchy-shell omarchy.dock apps"),
     ("SUPER + ESCAPE", "System menu", "omarchy-menu toggle system"),
@@ -143,6 +143,11 @@ pub const SHELL_BINDS: [(&str, &str, &str); 7] = [
     ("SUPER + CTRL + SPACE", "Background switcher", "omarchy-menu toggle background"),
     ("SUPER + SHIFT + CTRL + SPACE", "Theme menu", "omarchy-menu toggle theme"),
     ("SUPER + CTRL + E", "Emojis", "omarchy-shell shell toggle omarchy.emojis"),
+    ("SUPER + CTRL + C", "Capture menu", "omarchy-menu toggle capture"),
+    ("SUPER + SHIFT + SPACE", "Toggle the bar", "omarchy-toggle-bar"),
+    ("SUPER + comma", "Last notification", "omarchy-shell notifications act"),
+    ("SUPER + SHIFT + comma", "Dismiss all notifications", "omarchy-shell notifications dismissAll"),
+    ("SUPER + SHIFT + ALT + comma", "Notification history", "omarchy-shell notifications showHistory"),
 ];
 
 pub fn shell_launch_cmd() -> String {

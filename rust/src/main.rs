@@ -3,18 +3,27 @@
 mod actions;
 mod apps;
 mod config;
+mod defaults;
 mod hooks;
 mod ipc;
+mod kde;
 mod keybinds;
 mod misc;
 mod mouse;
+mod myterm;
+mod omarchy;
 mod osdetect;
 mod palette;
 mod paths;
 mod place;
+mod procinfo;
 mod py;
 mod rules;
 mod sys;
+mod terminal;
+mod tweak_scripts;
+mod tweaks;
+mod usbreplug;
 mod wsbehave;
 
 use std::time::Duration;
@@ -78,6 +87,48 @@ fn run(a: &[&str]) -> i32 {
         }
         ["--post-app"] => { rules::sync_rules(&config::load_config(), false); 0 }
         ["--mangohud-conf"] => { let (ok, m) = apps::write_mangohud_conf(); println!("{}", m); if ok { 0 } else { 1 } }
+        ["--pacman-order", p] => tweaks::pacman_order_main(p),
+        ["--pacman-order"] => tweaks::pacman_order_main("/etc/pacman.conf"),
+        ["--strip-vrr", p] => tweaks::strip_vrr(p),
+        ["--kde-borders-sync"] => {
+            let cfg = config::load_config();
+            let (mut ok, mut msg) = if cfg.get("kde_borders").map(|b| config::gb(b, "follow_wallpaper")).unwrap_or(false) { kde::sync_from_wallpaper() } else { (true, String::new()) };
+            if cfg.get("term_colours").map(py::truthy).unwrap_or(false) {
+                let (o2, m2) = terminal::sync_colours();
+                ok = ok && o2;
+                msg = format!("{} {}", msg, m2).trim().to_string();
+            }
+            println!("{}", msg);
+            if ok { 0 } else { 1 }
+        }
+        ["--term-colours-sync"] => { let (ok, m) = terminal::sync_colours(); println!("{}", m); if ok { 0 } else { 1 } }
+        ["--myterm-fixup"] => { myterm::fixup(); 0 }
+        ["--usb-replug-login", rest @ ..] => {
+            std::thread::sleep(Duration::from_secs(rest.first().and_then(|x| x.parse().ok()).unwrap_or(6)));
+            let s = config::load_config().get("usb_replug_seconds").map(py::int).unwrap_or(3);
+            usbreplug::replug(s, None, None);
+            0
+        }
+        ["--usb-replug", rest @ ..] => {
+            let s = rest.first().and_then(|x| x.parse().ok()).unwrap_or_else(|| config::load_config().get("usb_replug_seconds").map(py::int).unwrap_or(3));
+            let (ok, m) = usbreplug::replug(s, None, None);
+            println!("{}", m);
+            if ok { 0 } else { 1 }
+        }
+        ["--tray-on"] => {
+            if !hooks::watcher_present() { println!("!! The tray still can't start. Send this to Claude."); return 0; }
+            let mut cfg = config::load_config();
+            cfg.insert("tray".into(), serde_json::json!(true));
+            let _ = config::save_config(&cfg);
+            sys::start_tray();
+            println!(":: Tray icon is on");
+            0
+        }
+        ["--post-theme"] => { hooks::post_theme(); 0 }
+        ["--post-install"] => { hooks::post_install(); 0 }
+        ["--omarchy-shell-on", rest @ ..] => { let (ok, m) = omarchy::switch_on(rest.first().copied()); println!("{}", m); if ok { 0 } else { 1 } }
+        ["--dump-script", "tweaks", sched, keys @ ..] => { print!("{}", tweaks::build_script(keys, sched)); 0 }
+        ["--dump-script", "newpc", os, keys @ ..] => { print!("{}", tweaks::newpc_script(os, keys)); 0 }
         ["--help"] | ["-h"] => { print!("{}", HELP); 0 }
         _ => { eprintln!("hyprsidius {}: not available in this build yet: {:?}", paths::VERSION, a); 2 }
     }
