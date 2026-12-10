@@ -94,6 +94,20 @@ class Bridge(QObject):
             return [{"title": "", "rows": [{"id": "err", "type": "info", "title": "This page failed to load",
                                             "subtitle": str(e)}]}]
 
+    @Property(str, constant=True)
+    def monoFont(self):
+        from PySide6.QtGui import QFontDatabase
+        fams = set(QFontDatabase.families())
+        return next((f for f in ("JetBrainsMono Nerd Font", "JetBrains Mono", "CaskaydiaMono Nerd Font",
+                                 "Fira Code", "DejaVu Sans Mono") if f in fams), "monospace")
+
+    @Property(str, constant=True)
+    def uiFont(self):
+        from PySide6.QtGui import QFontDatabase
+        fams = set(QFontDatabase.families())
+        return next((f for f in ("Inter", "Inter Variable", "Geist", "SF Pro Display", "Noto Sans",
+                                 "Cantarell") if f in fams), "sans-serif")
+
     @Slot(str, result=int)
     def live(self, key):
         return self.page(key).live
@@ -122,7 +136,11 @@ class Bridge(QObject):
                 hits.append((0 if n["title"].lower().startswith(q) else 2, n["title"], "Page", k, ""))
             if not n["ready"]:
                 continue
-            for sec in self.sections(k):
+            try:
+                secs = self.page(k).search_rows()
+            except Exception:
+                secs = []
+            for sec in secs:
                 for r in sec.get("rows", []):
                     if r.get("type") == "process":
                         continue  # running programs aren't settings
@@ -137,7 +155,11 @@ class Bridge(QObject):
 
 
 def run(argv):
-    os.environ.setdefault("QT_QUICK_CONTROLS_STYLE", "Basic")
+    # Hyprsidius draws its own controls: the desktop's Qt style (Kvantum, qt6ct, Breeze) must not restyle them
+    os.environ["QT_QUICK_CONTROLS_STYLE"] = "Basic"
+    os.environ.pop("QT_QUICK_CONTROLS_CONF", None)
+    from PySide6.QtQuickControls2 import QQuickStyle
+    QQuickStyle.setStyle("Basic")
     app = QGuiApplication(argv)
     app.setApplicationName("Hyprsidius")
     app.setDesktopFileName("dev.ptdev.Hyprsidius")

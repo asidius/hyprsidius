@@ -25,20 +25,20 @@ def _mix(a, b, t):
 
 
 def colours():
+    """Hyprsidius's own palette, so the app looks the same on every theme. Only the accent comes from the
+    current Omarchy theme, and only when it's a real colour that stands out on the dark background."""
+    import colorsys
     t = dict(DEFAULT)
     f = Path.home() / ".config/omarchy/current/theme/colors.toml"
     try:
         kv = dict(re.findall(r'(?m)^\s*([A-Za-z0-9_]+)\s*=\s*"([^"]+)"', f.read_text()))
     except OSError:
         return t
-    bg, fg, acc = _hex(kv.get("background")), _hex(kv.get("foreground")), _hex(kv.get("accent"))
-    if bg and fg and _lum(bg) < 0.35:  # dark themes only: a light theme keeps Hyprsidius's dark set
-        t.update(bg=bg, panel=_mix(bg, fg, 0.03), raised=_mix(bg, fg, 0.06), hover=_mix(bg, fg, 0.10),
-                 text=fg, dim=_mix(fg, bg, 0.42), faint=_mix(fg, bg, 0.62))
-    if acc and bg and abs(_lum(acc) - _lum(bg)) > 0.2:  # an accent that stands out; else keep ours
-        t["accent"] = acc
-        t["accentText"] = "#0d0e12" if _lum(acc) > 0.45 else "#ffffff"
-    for k, name in (("danger", "color1"), ("good", "color2"), ("warn", "color3")):
-        if _hex(kv.get(name)):
-            t[k] = _hex(kv[name])
+    acc = _hex(kv.get("accent"))
+    if acc:
+        r, g, b = (int(acc[i:i + 2], 16) / 255 for i in (1, 3, 5))
+        _h, sat, val = colorsys.rgb_to_hsv(r, g, b)
+        if sat > 0.25 and val > 0.45:
+            t["accent"] = acc
+            t["accentText"] = "#0d0e12" if _lum(acc) > 0.45 else "#ffffff"
     return t

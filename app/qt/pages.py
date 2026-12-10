@@ -38,6 +38,10 @@ class Page:
     def act(self, row_id, value):
         return None, False
 
+    def search_rows(self):
+        """What the settings search looks through; pages that read live data return only their settings."""
+        return self.sections()
+
     live = 0  # seconds between automatic refreshes while shown (0: never)
 
 
@@ -101,6 +105,10 @@ class Programs(Page):
             bg = background({a["pid"] for a in apps})
             secs.append({"title": f"Background · {len(bg)}", "rows": [prow(a, False) for a in bg]})
         return secs
+
+    def search_rows(self):  # no process scan for a keystroke
+        return [{"title": "", "rows": [{"id": "bg", "type": "switch", "title": "Show background programs",
+                                        "subtitle": "Your processes without a window, biggest first"}]}]
 
     def act(self, row_id, value):
         from procinfo import kill
