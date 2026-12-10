@@ -87,6 +87,10 @@ pub fn gaming_apps() -> Vec<Value> {
 
 /// 'nvidia', 'amd', 'intel' or None, from lspci.
 pub fn gpu_vendor() -> Option<String> {
+    static C: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
+    C.get_or_init(gpu_vendor_scan).clone()
+}
+fn gpu_vendor_scan() -> Option<String> {
     let out = sys::run_out(&["lspci"])?.to_lowercase();
     let gpus: Vec<&str> = out.lines().filter(|l| l.contains("vga") || l.contains("3d controller") || l.contains("display controller")).collect();
     for (key, words) in [("nvidia", &["nvidia"][..]), ("amd", &["amd", "ati ", "radeon"][..]), ("intel", &["intel"][..])] {
@@ -107,7 +111,7 @@ static IDX: Mutex<Option<Index>> = Mutex::new(None);
 fn index() -> (HashMap<String, String>, HashSet<String>) {
     let mut g = IDX.lock().unwrap();
     let i = g.get_or_insert_with(|| Index { t: None, pkgs: HashMap::new(), flats: HashSet::new() });
-    if i.t.map(|t| t.elapsed().as_secs_f64() > 3.0).unwrap_or(true) {
+    if i.t.map(|t| t.elapsed().as_secs_f64() > 8.0).unwrap_or(true) {
         let mut pkgs = HashMap::new();
         if let Some(out) = sys::run_out(&["pacman", "-Q"]) {
             for line in out.lines() {
@@ -167,7 +171,15 @@ pub fn version(a: &Value) -> Option<String> {
 
 /// 'repo' if pacman can install it, 'aur' otherwise.
 pub fn source(a: &Value) -> &'static str {
-    if sys::run_ok(&["pacman", "-Si", &gs(a, "pkg")]) { "repo" } else { "aur" }
+    static REPO: Mutex<Option<(Instant, HashSet<String>)>> = Mutex::new(None);
+    let mut g = REPO.lock().unwrap();
+    if g.as_ref().map(|(t, _)| t.elapsed().as_secs() > 300).unwrap_or(true) {
+        // one listing of every repo package (local sync db) instead of a pacman call per app
+        let set: HashSet<String> = sys::run_out(&["pacman", "-Sl"]).unwrap_or_default().lines()
+            .filter_map(|l| l.split_whitespace().nth(1).map(String::from)).collect();
+        *g = Some((Instant::now(), set));
+    }
+    if g.as_ref().unwrap().1.contains(&gs(a, "pkg")) { "repo" } else { "aur" }
 }
 
 /// Bash that installs packages in one go: official repos with pacman first, the rest from the AUR.
