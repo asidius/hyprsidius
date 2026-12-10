@@ -609,6 +609,23 @@ class AppDialog(Adw.Dialog):
         self.close()
 
 
+# ---------------------------------------------------------------- app-wide styles
+BASE_CSS = (".tray-preview-dark { background: #1e1f22; } "
+                              ".tray-preview-light { background: #e9e9e9; } "
+                              "row.search-hit, list.boxed-list > row.search-hit, .search-hit "
+                              "{ background-image: linear-gradient(alpha(@accent_bg_color, 0.30), alpha(@accent_bg_color, 0.30)); "
+                              "box-shadow: inset 0 0 0 2px @accent_bg_color; } "
+                              # sidebar: rounded rows, accent-tinted selection, pill search
+                              "list.navigation-sidebar > row { border-radius: 10px; margin: 1px 8px; min-height: 0; "
+                              "padding: 5px 10px; } "
+                              "list.navigation-sidebar > row:selected { "
+                              "background-color: alpha(@accent_bg_color, 0.22); color: @accent_color; } "
+                              "list.navigation-sidebar > row:selected image { color: @accent_color; } "
+                              "list.navigation-sidebar > row:hover:not(:selected) { "
+                              "background-color: alpha(currentColor, 0.06); } "
+                              ".sidebar-search { border-radius: 999px; min-height: 34px; }")
+
+
 # ---------------------------------------------------------------- sidebar layout
 NAV_GROUPS = ["Desktop", "Input", "Apps and gaming", "System"]
 NAV = {  # page key: (icon, group)
@@ -884,8 +901,8 @@ class Window(Adw.ApplicationWindow):
     # ---- sidebar: grouped pages, and a search over every setting
     def _build_sidebar(self):
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, width_request=210)
-        self.search = Gtk.SearchEntry(placeholder_text="Search settings  (Ctrl+F)", margin_top=8, margin_bottom=4,
-                                      margin_start=8, margin_end=8)
+        self.search = Gtk.SearchEntry(placeholder_text="Search settings  (Ctrl+F)", margin_top=10, margin_bottom=6,
+                                      margin_start=10, margin_end=10, css_classes=["sidebar-search"])
         self.search.connect("search-changed", lambda *_: self._run_search())
         self.search.connect("activate", lambda *_: self._open_first_result())
         self.search.connect("stop-search", lambda *_: self.search.set_text(""))
@@ -2802,11 +2819,7 @@ def run_gui():
         Gtk.IconTheme.get_for_display(Gdk.Display.get_default()).add_search_path(str(icons))
         Gtk.Window.set_default_icon_name("dev.ptdev.Hyprsidius")
         base = Gtk.CssProvider()
-        base.load_from_string(".tray-preview-dark { background: #1e1f22; } "
-                              ".tray-preview-light { background: #e9e9e9; } "
-                              "row.search-hit, list.boxed-list > row.search-hit, .search-hit "
-                              "{ background-image: linear-gradient(alpha(@accent_bg_color, 0.30), alpha(@accent_bg_color, 0.30)); "
-                              "box-shadow: inset 0 0 0 2px @accent_bg_color; }")
+        base.load_from_string(BASE_CSS)
         Gtk.StyleContext.add_provider_for_display(Gdk.Display.get_default(), base,
                                                   Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
         apply_glass()
