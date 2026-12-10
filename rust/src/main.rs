@@ -19,8 +19,10 @@ mod place;
 mod procinfo;
 mod py;
 mod rules;
+mod service;
 mod sys;
 mod terminal;
+mod tray;
 mod tweak_scripts;
 mod tweaks;
 mod usbreplug;
@@ -129,6 +131,8 @@ fn run(a: &[&str]) -> i32 {
         ["--omarchy-shell-on", rest @ ..] => { let (ok, m) = omarchy::switch_on(rest.first().copied()); println!("{}", m); if ok { 0 } else { 1 } }
         ["--dump-script", "tweaks", sched, keys @ ..] => { print!("{}", tweaks::build_script(keys, sched)); 0 }
         ["--dump-script", "newpc", os, keys @ ..] => { print!("{}", tweaks::newpc_script(os, keys)); 0 }
+        ["--daemon"] => service::run(true),
+        ["--tray"] => service::run(false),
         ["--help"] | ["-h"] => { print!("{}", HELP); 0 }
         _ => { eprintln!("hyprsidius {}: not available in this build yet: {:?}", paths::VERSION, a); 2 }
     }

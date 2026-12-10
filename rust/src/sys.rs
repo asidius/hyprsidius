@@ -108,13 +108,22 @@ pub fn pid_alive(pid_file: &Path, marker: &str) -> Option<i32> {
     if String::from_utf8_lossy(&cmd).contains(marker) { Some(pid) } else { None }
 }
 
-pub fn daemon_pid() -> Option<i32> { pid_alive(&paths::pid_file(), "--daemon") }
-pub fn tray_pid() -> Option<i32> { pid_alive(&paths::tray_pid_file(), "--tray") }
+// The service and the tray share one process: each pid file names it while that half is on, and the other
+// commands switch halves on and off with signals (see service.rs).
+fn svc_pid(f: &Path) -> Option<i32> { pid_alive(f, "--daemon").or_else(|| pid_alive(f, "--tray")) }
+pub fn daemon_pid() -> Option<i32> { svc_pid(&paths::pid_file()) }
+pub fn tray_pid() -> Option<i32> { svc_pid(&paths::tray_pid_file()) }
 
-pub fn start_daemon() { spawn_self(&["--daemon"]); }
-pub fn stop_daemon() { if let Some(p) = daemon_pid() { send_signal(p, 15); } }
-pub fn start_tray() { if tray_pid().is_none() { spawn_self(&["--tray"]); } }
-pub fn stop_tray() { if let Some(p) = tray_pid() { send_signal(p, 15); } }
+pub fn start_daemon() {
+    if daemon_pid().is_some() { return; }
+    match tray_pid() { Some(p) => { send_signal(p, crate::service::SIG_SERVICE_ON); } None => spawn_self(&["--daemon"]) }
+}
+pub fn stop_daemon() { if let Some(p) = daemon_pid() { send_signal(p, crate::service::SIG_SERVICE_OFF); } }
+pub fn start_tray() {
+    if tray_pid().is_some() { return; }
+    match daemon_pid() { Some(p) => { send_signal(p, crate::service::SIG_TRAY_ON); } None => spawn_self(&["--tray"]) }
+}
+pub fn stop_tray() { if let Some(p) = tray_pid() { send_signal(p, crate::service::SIG_TRAY_OFF); } }
 
 // ---------------------------------------------------------------- autostart in the Hyprland config
 pub fn conf_file() -> PathBuf {
