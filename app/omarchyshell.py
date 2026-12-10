@@ -5,14 +5,13 @@ Omarchy's package repo, added last in pacman.conf so it never overrides CachyOS 
 Noctalia is switched off by commenting out its start lines (marked, so switching back restores them)."""
 
 import json
-import os
 import re
 import shlex
 import shutil
 import subprocess
 from pathlib import Path
 
-from core import HYPR_DIR, RULES_FILE, XDG_CONFIG, command, current_wallpaper, load_config, run_in_terminal, save_config
+from core import HYPR_DIR, RULES_FILE, command, current_wallpaper, load_config, run_in_terminal, save_config
 from osdetect import SHELL_COPY as DIR
 
 REPO = "basecamp/omarchy"

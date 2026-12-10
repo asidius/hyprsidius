@@ -195,3 +195,44 @@ def kill(pid, force):
     return True, f"{'Force quit' if force else 'Asked to close'}: {name}"
 
 
+
+
+_LAUNCHERS = []
+
+
+def launchers():
+    """Apps shown in launchers: [{name, exec, icon, wm, stem}] sorted by name. Read once per run."""
+    if _LAUNCHERS:
+        return _LAUNCHERS
+    import re
+    dirs = [Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local/share")) / "applications"]
+    dirs += [Path(d) / "applications" for d in os.environ.get("XDG_DATA_DIRS", "/usr/local/share:/usr/share").split(":")]
+    dirs += [Path("/var/lib/flatpak/exports/share/applications"),
+             Path.home() / ".local/share/flatpak/exports/share/applications"]
+    seen = {}
+    for d in dirs:  # earlier directories win
+        if not d.is_dir():
+            continue
+        for f in d.glob("*.desktop"):
+            if f.name in seen:
+                continue
+            e, in_entry = {}, False
+            try:
+                for ln in f.read_text(errors="replace").splitlines():
+                    if ln.startswith("["):
+                        in_entry = ln.strip() == "[Desktop Entry]"
+                        continue
+                    if in_entry and "=" in ln:
+                        k, v = ln.split("=", 1)
+                        e.setdefault(k.strip(), v.strip())
+            except OSError:
+                continue
+            seen[f.name] = None
+            if (e.get("Type", "Application") != "Application" or e.get("NoDisplay", "").lower() == "true"
+                    or e.get("Hidden", "").lower() == "true" or not e.get("Exec") or not e.get("Name")):
+                continue
+            seen[f.name] = {"name": e["Name"], "exec": re.sub(r"\s+%[fFuUdDnNickvm]", "", e["Exec"]).strip(),
+                            "icon": e.get("Icon", ""), "wm": e.get("StartupWMClass", ""),
+                            "stem": f.name.removesuffix(".desktop"), "mime": e.get("MimeType", "")}
+    _LAUNCHERS.extend(sorted((v for v in seen.values() if v), key=lambda a: a["name"].lower()))
+    return _LAUNCHERS

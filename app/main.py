@@ -3,6 +3,7 @@
 borders and monitor settings for Hyprland.
 
   hyprsidius                        open the app
+  hyprsidius --page KEY             open the app on a page (windows, monitors, settings, …)
   hyprsidius --daemon               background service
   hyprsidius --tray                 tray icon
   hyprsidius --save-active          save the focused window's size and position
@@ -20,18 +21,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 
 def main(argv):
-    if not argv:
-        from gui import run_gui
-        return run_gui()
-    cmd, args = argv[0], argv[1:]
-    if cmd == "--qt":  # the new look (preview while pages move over)
+    if not argv or argv[0] in ("--page", "--qt", "--gtk"):  # the window (--qt/--gtk kept for old launchers)
         from qt.app import run
-        return run([sys.argv[0]])
-    if cmd == "--gtk":  # the classic window, optionally on one page: --gtk --page <key>
-        import gui
-        if len(args) >= 2 and args[0] == "--page":
-            gui.START_PAGE = args[1]
-        return gui.run_gui()
+        page = argv[argv.index("--page") + 1] if "--page" in argv[:-1] else None
+        return run([sys.argv[0]], page)
+    cmd, args = argv[0], argv[1:]
     if cmd == "--daemon":
         from daemon import run_daemon
         return run_daemon()
@@ -188,7 +182,6 @@ def fix_theme_gtk4():
     """Noir Glass's GTK 4 file predates libadwaita's CSS variables; add them so libadwaita apps go glassy too.
     Only touches the file the theme installed, and keeps a copy first."""
     import shutil
-    from pathlib import Path
     import core
     f = core.XDG_CONFIG / "gtk-4.0" / "gtk.css"
     src = core.THEMES_DIR / "noirglass-hyprland" / "apps" / "gtk" / "gtk4.css"

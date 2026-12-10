@@ -14,7 +14,7 @@ import uuid
 from pathlib import Path
 
 APP_ID = "dev.ptdev.Hyprsidius"
-VERSION = "5.23.1"
+VERSION = "6.0.0"
 CONFIG_VERSION = 3  # bump with a migration in _migrate() whenever the settings format changes
 XDG_CONFIG = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
 RUNTIME = Path(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}")
@@ -777,7 +777,6 @@ def build_lua(cfg, profile=None):
         out.append("")
     # replug USB once after login (USB audio dongles that come up quiet); the helper skips a second run
     if cfg.get("usb_replug_login") and Path("/usr/local/lib/hyprsidius/usb-replug.sh").exists():
-        secs = int(cfg.get("usb_replug_seconds", 3))
         out += ["-- Replug USB after login", 'pcall(hl.on, "hyprland.start", function() hl.exec_cmd('
                 + lua_q(command("--usb-replug-login", "6")) + ") end)", ""]
 
@@ -905,8 +904,8 @@ def build_lua(cfg, profile=None):
                 "", "-- Steam games (steam_app_*, their launchers) and Proton games go to the gaming workspace",
                 f'pcall(hl.window_rule, {{ name = "hyprsidius-games", match = {{ class = {g} }}, '
                 f'workspace = "name:gaming", content = "game" }})',
-                f'pcall(hl.window_rule, {{ name = "hyprsidius-games-title", match = {{ title = "^Fortnite$" }}, '
-                f'workspace = "name:gaming", content = "game" }})']
+                'pcall(hl.window_rule, { name = "hyprsidius-games-title", match = { title = "^Fortnite$" }, '
+                'workspace = "name:gaming", content = "game" })']
     from wsbehave import build_home_states
     try:
         states = build_home_states(cfg, cfg["rules"])

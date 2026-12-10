@@ -2,7 +2,6 @@
 
 import os
 import signal
-import sys
 
 from core import (APP_DIR, CONFIG_FILE, TRAY_PID_FILE, active_profile, load_config, pid_alive, save_config,
                   spawn, start_daemon, stop_daemon, tray_alive, tray_icon)

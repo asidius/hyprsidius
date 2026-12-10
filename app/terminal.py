@@ -304,7 +304,7 @@ def starship_apply_file(path):
     try:
         with open(path, "rb") as f:
             tomllib.load(f)
-    except (OSError, tomllib.TOMLDecodeError) as e:
+    except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError) as e:
         return False, f"Not a valid starship.toml: {e}"
     p = starship_config_path()
     starship_backup()

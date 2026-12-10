@@ -1,13 +1,10 @@
 """Default apps: which app opens links, folders, images and so on (freedesktop mimeapps.list)."""
 
 import os
-from pathlib import Path
 
-from gi.repository import Adw, Gio, GLib, Gtk
+from gi.repository import Gio, GLib
 
 from core import XDG_CONFIG
-
-esc = GLib.markup_escape_text
 
 CATEGORIES = [
     ("browser", "Web browser", "web-browser", ["x-scheme-handler/http", "x-scheme-handler/https", "text/html"]),
@@ -121,62 +118,3 @@ def _sync_desktop_lists(app_id, mimes):
             cp["Default Applications"][m] = app_id + ";"
         with open(f, "w") as fh:
             cp.write(fh, space_around_delimiters=False)
-
-
-def build_page(win, page=None):
-    page = page or Adw.PreferencesPage()
-    g = Adw.PreferencesGroup(
-        title="Default apps",
-        description="Which app opens links, folders and files. Each list shows the apps installed that can "
-                    "open that kind of file. Applies on Save.")
-    picks = []
-    for key, label, icon, mimes in CATEGORIES:
-        apps = candidates(mimes)
-        cur, mixed = current(mimes)
-        names = [_label(a) for a in apps]
-        ids = [a.get_id() for a in apps]
-        extra = []
-        if apps and not cur:
-            extra = ["Not set: choose an app"]
-        elif apps and mixed:
-            extra = ["Mixed: choose one app for all"]
-        elif cur and cur not in ids:
-            extra = [f"{cur.removesuffix('.desktop')} (not found)"]
-        sub = None
-        if not apps:
-            sub = "No installed app can open these"
-        elif mixed == "different":
-            sub = "Different apps open some of these file types; saving sets this one for all of them"
-        elif mixed == "unset":
-            sub = "Some of these file types have no default yet; saving sets this one for all of them"
-        row = Adw.ComboRow(title=label, model=Gtk.StringList.new(extra + names if (extra or names) else ["None"]))
-        if sub:
-            row.set_subtitle(sub)
-        row.add_prefix(Gtk.Image.new_from_icon_name(icon))
-        sel = (ids.index(cur) + len(extra)) if (cur in ids and not extra) else 0
-        row.set_selected(sel)
-        row.set_sensitive(bool(apps))
-        picks.append((row, apps, len(extra), sel, mimes, label))
-        g.add(row)
-
-    def save():
-        changed = []
-        for row, apps, off, start, mimes, label in picks:
-            i = row.get_selected()
-            if not apps or i == start or i < off:
-                continue
-            app = apps[i - off]
-            set_default(app, mimes)
-            now, _ = current(mimes)
-            changed.append(f"{label}: {_label(app)}" + ("" if now == app.get_id() else " (another setting overrides it)"))
-        win.toast("Saved " + "; ".join(changed) if changed else "Nothing changed")
-        GLib.idle_add(lambda: (win.rebuild("defaults"), False)[1])
-    g.set_header_suffix(Gtk.Button(label="Save", css_classes=["suggested-action"], valign=Gtk.Align.CENTER))
-    g.get_header_suffix().connect("clicked", lambda *_: save())
-    page.add(g)
-    note = Adw.PreferencesGroup(
-        description="Stored in ~/.config/mimeapps.list (and ~/.config/xdg-terminals.list for the terminal), "
-                    "the same files other desktops use. Hyprland keybinds that start a specific app, like "
-                    "Super+W, are changed on the Keybinds page.")
-    page.add(note)
-    return page

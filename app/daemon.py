@@ -8,7 +8,7 @@ import threading
 import time
 
 from core import (CONFIG_FILE, PID_FILE, RUNTIME, active_profile, already_applied, apply_rule,
-                  find_client, has_rules_include, hypr_json, load_config, load_state, match_rule,
+                  find_client, has_rules_include, load_config, load_state, match_rule,
                   pid_alive, place_workspaces, reload_hyprland, set_state, set_x11_primary, start_tray,
                   write_rules)
 

@@ -43,7 +43,7 @@ def _steam_cmd():
 def build_script(os_key, keys):
     import kde
     import tweaks
-    from gaming_ui import proton_script
+    from gaming import proton_script
     bin_ = Path.home() / ".local/bin/hyprsidius"
     hs = shlex.quote(str(bin_)) if bin_.exists() else f"python3 {shlex.quote(str(APP_DIR / 'main.py'))}"
     out = ["#!/usr/bin/env bash", "set -u",

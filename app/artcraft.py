@@ -3,7 +3,6 @@
 import shutil
 import subprocess
 
-import osdetect
 from core import run_in_terminal
 
 URL = "https://getartcraft.com/linux"

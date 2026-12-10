@@ -76,7 +76,7 @@ def script(tag):
         f"mkdir -p {q(str(MARK.parent))} && echo {q(tag.lstrip('v'))} > {q(str(MARK))}",
         "pkill -x folio || true",
         f"rm -rf {q(str(d))}",
-        f"echo; echo ':: Done. Open Folio: your drives are under Devices, click one to mount it.'",
+        "echo; echo ':: Done. Open Folio: your drives are under Devices, click one to mount it.'",
         "echo '   A newer Folio package from Omarchy will replace this build on a normal update.'",
     ])
 

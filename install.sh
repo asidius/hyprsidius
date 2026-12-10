@@ -6,27 +6,31 @@
 set -e
 cd "$(dirname "$0")"
 
-# What the app needs: Python with GTK 4 + libadwaita bindings. Each system gets them its own way.
-gui_ok(){ /usr/bin/python3 -c 'import gi; gi.require_version("Gtk","4.0"); gi.require_version("Adw","1"); from gi.repository import Gtk, Adw' >/dev/null 2>&1; }
+# What the app needs: Python with Qt 6 (PySide6) for the window, and GObject for the tray, default apps and
+# wallpaper colours. Each system gets them its own way.
+gui_ok(){ /usr/bin/python3 -c 'import gi; gi.require_version("GdkPixbuf","2.0"); from gi.repository import Gio, GdkPixbuf; from PySide6 import QtQuick, QtQuickControls2' >/dev/null 2>&1; }
 need(){
   if [ -n "$HYPRSIDIUS_IN_APP" ]; then echo "NEEDS_PACKAGES: $*"; exit 3; fi   # in-app updater opens a terminal for the password
 }
 if [ -f /run/ostree-booted ] && command -v rpm-ostree >/dev/null; then          # Bazzite / Fedora Atomic
   if ! gui_ok; then
-    need python3-gobject gtk4 libadwaita
-    echo ":: Adding python3-gobject, gtk4 and libadwaita to the system image"
-    sudo rpm-ostree install --idempotent --apply-live --allow-inactive python3-gobject gtk4 libadwaita \
-      || sudo rpm-ostree install --idempotent --allow-inactive python3-gobject gtk4 libadwaita
+    need python3-gobject python3-pyside6
+    echo ":: Adding python3-gobject and python3-pyside6 to the system image"
+    sudo rpm-ostree install --idempotent --apply-live --allow-inactive python3-gobject python3-pyside6 \
+      || sudo rpm-ostree install --idempotent --allow-inactive python3-gobject python3-pyside6
     gui_ok || echo "NOTE: reboot once, then Hyprsidius can open (the packages are layered)"
   fi
 elif command -v pacman >/dev/null; then                                           # Omarchy, CachyOS, Arch
-  DEPS=(python python-gobject python-cairo gtk4 libadwaita libnotify xorg-xrandr pyside6)
+  DEPS=(python python-gobject gdk-pixbuf2 libnotify xorg-xrandr pyside6 qt6-declarative)
   MISSING="$(pacman -T "${DEPS[@]}" 2>/dev/null || true)"
-  if [ -n "$MISSING" ]; then need $MISSING; sudo pacman -S --needed --noconfirm $MISSING; fi
+  if [ -n "$MISSING" ]; then
+    need $MISSING
+    sudo env OMARCHY_ALLOW_DIRECT_PACMAN=1 pacman -S --needed --noconfirm $MISSING   # Omarchy's guard allows it
+  fi
 elif command -v dnf >/dev/null; then                                              # Fedora (not image-based)
-  gui_ok || { need python3-gobject gtk4 libadwaita; sudo dnf install -y python3-gobject gtk4 libadwaita libnotify; }
+  gui_ok || { need python3-gobject python3-pyside6; sudo dnf install -y python3-gobject python3-pyside6 libnotify; }
 else
-  gui_ok || echo "NOTE: install Python GObject, GTK 4 and libadwaita with your package manager"
+  gui_ok || echo "NOTE: install Python GObject and PySide6 (Qt 6) with your package manager"
 fi
 
 APP="$HOME/.local/share/hyprsidius"
@@ -38,7 +42,9 @@ OLD="$(cat "$APP/VERSION" 2>/dev/null || true)"
 if [ -n "$OLD" ]; then echo ":: Upgrading Hyprsidius $OLD -> $NEW (your settings are kept)"; else echo ":: Installing Hyprsidius $NEW"; fi
 
 mkdir -p "$APP" "$HOME/.local/bin" "$HOME/.local/share/applications"
-for f in app/*.py app/*.css; do
+# the classic GTK window is gone: drop its files from older installs
+rm -f "$APP"/gui.py "$APP"/*_ui.py "$APP"/layout.py "$APP"/glass.css
+for f in app/*.py; do
   install -m644 "$f" "$APP/$(basename "$f")"
 done
 for f in app/*.sh; do
@@ -83,23 +89,8 @@ StartupWMClass=dev.ptdev.Hyprsidius
 Terminal=false
 Type=Application
 Categories=Settings;Utility;
-Actions=newlook;
-
-[Desktop Action newlook]
-Name=New look (preview)
-Exec=$BIN --qt
 EOF
-cat > "$HOME/.local/share/applications/dev.ptdev.HyprsidiusQt.desktop" <<EOF
-[Desktop Entry]
-Name=Hyprsidius (new look preview)
-Comment=The Qt redesign of Hyprsidius, page by page
-Exec=$BIN --qt
-Icon=dev.ptdev.Hyprsidius
-StartupWMClass=dev.ptdev.Hyprsidius
-Terminal=false
-Type=Application
-Categories=Settings;Utility;
-EOF
+rm -f "$HOME/.local/share/applications/dev.ptdev.HyprsidiusQt.desktop"   # the preview launcher, now the app
 
 # Carry over the old Float Sizes setup, update startup and rules lines, restart the service
 "$BIN" --post-install

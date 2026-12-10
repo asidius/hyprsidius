@@ -1,7 +1,6 @@
 """Omarchy's cursor (Adwaita, size 24, from the adwaita-cursors package) on the other setups."""
 
 import os
-import shutil
 import subprocess
 from pathlib import Path
 
