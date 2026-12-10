@@ -48,6 +48,8 @@ export global T {
     in-out property <image> update;
     in-out property <image> computer;
     in-out property <image> logo;
+    in-out property <image> close;
+    in-out property <image> power;
 }
 
 export global Api {
@@ -104,6 +106,7 @@ component Btn inherits Rectangle {
     callback clicked();
     min-width: bl.preferred-width + (small ? 24px : 34px);
     preferred-width: self.min-width;
+    max-width: self.min-width;
     horizontal-stretch: 0;
     height: small ? 30px : 36px;
     border-radius: small ? 8px : 10px;
@@ -271,7 +274,7 @@ component Entry inherits HorizontalLayout {
     function send() { Api.act-str(rd.id, tf.text); }
     Rectangle {
         width: root.rd.keys || root.rd.apply != "" ? 230px : 300px; height: 36px; border-radius: 10px;
-        background: root.recording ? T.accent.transparentize(0.88) : T.field; border-width: 1px;
+        background: root.recording ? T.accent.transparentize(0.88) : T.field; border-width: 1px; clip: true;
         border-color: tf.has-focus || root.recording ? T.accent.transparentize(0.2) : T.line;
         opacity: root.enabled ? 1 : 0.45;
         tf := TextInput {
@@ -297,9 +300,9 @@ component Entry inherits HorizontalLayout {
             changed has-focus => { if (!self.has-focus) { root.recording = false; } }
         }
     }
-    if root.rd.keys: IconBtn { img: T.keyboard; has-img: true; tip: "Record: press the keys"; danger: root.recording; enabled: root.enabled;
-        clicked => { root.recording = !root.recording; } }
-    if root.rd.apply != "": Btn { text: root.rd.apply; enabled: root.enabled; clicked => { root.send(); } }
+    if root.rd.keys: VerticalLayout { alignment: center; IconBtn { img: T.keyboard; has-img: true; tip: "Record: press the keys"; danger: root.recording; enabled: root.enabled;
+        clicked => { root.recording = !root.recording; } } }
+    if root.rd.apply != "": VerticalLayout { alignment: center; Btn { text: root.rd.apply; enabled: root.enabled; clicked => { root.send(); } } }
 }
 
 component Swatch inherits Rectangle {
@@ -448,8 +451,8 @@ component RowItem inherits Rectangle {
         // ---- a bar of buttons, right-aligned
         if root.rd.type == "buttons": HorizontalLayout {
             alignment: end; padding-right: 16px; spacing: 8px; min-height: 60px;
-            for b in root.rd.items: Btn { text: b.label; primary: b.style == "primary"; danger: b.style == "danger"; enabled: b.enabled;
-                                           clicked => { Api.act-str(b.id, ""); } }
+            for b in root.rd.items: VerticalLayout { alignment: center; Btn { text: b.label; primary: b.style == "primary"; danger: b.style == "danger"; enabled: b.enabled;
+                                           clicked => { Api.act-str(b.id, ""); } } }
         }
 
         // ---- code / ASCII preview
@@ -561,8 +564,8 @@ component RowItem inherits Rectangle {
                 if root.rd.is-self: Tag { x: parent.width - self.width; text: "THIS APP"; tint: T.dim; }
                 if !root.rd.is-self: VerticalLayout { alignment: center; HorizontalLayout {
                     alignment: end; spacing: 8px;
-                    IconBtn { glyph: "✕"; tip: "Close: asks it to quit"; clicked => { Api.act-str(root.rd.id, "close"); } }
-                    IconBtn { glyph: "⏻"; danger: true; tip: "Force quit: stops it now, unsaved work is lost"; clicked => { Api.ask-force(root.rd.id, root.rd.title); } }
+                    IconBtn { img: T.close; has-img: true; tip: "Close: asks it to quit"; clicked => { Api.act-str(root.rd.id, "close"); } }
+                    IconBtn { img: T.power; has-img: true; danger: true; tip: "Force quit: stops it now, unsaved work is lost"; clicked => { Api.ask-force(root.rd.id, root.rd.title); } }
                 } }
             }
         }

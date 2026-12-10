@@ -466,6 +466,8 @@ pub fn run(start_page: Option<String>) -> i32 {
     t.set_keyboard(ic("input-keyboard-symbolic"));
     t.set_update(ic("software-update-available-symbolic"));
     t.set_computer(ic("computer-symbolic"));
+    t.set_close(ic("window-close-symbolic|process-stop-symbolic"));
+    t.set_power(ic("system-shutdown-symbolic|application-exit-symbolic"));
     t.set_logo(icons::file(&paths::app_dir().join("icons/hyprsidius.svg").to_string_lossy()));
 
     let wake: std::sync::Arc<dyn Fn() + Send + Sync> = std::sync::Arc::new(|| {
