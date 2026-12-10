@@ -149,7 +149,18 @@ struct App {
     dialog_open: RefCell<bool>,
 }
 
-thread_local! { static APP: RefCell<Option<Rc<App>>> = const { RefCell::new(None) }; }
+thread_local! {
+    static APP: RefCell<Option<Rc<App>>> = const { RefCell::new(None) };
+    static SOFTWARE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// The window's opacity: below 1 when glass is on (always, or by the theme when Noir Glass is installed).
+fn glass_level() -> f64 {
+    let c = crate::config::load_config();
+    let mode = c.get("glass").map(py::s).unwrap_or("theme".into());
+    let on = mode == "on" || (mode == "theme" && (crate::looks::installed_theme().is_some() || crate::kde::noirglass_installed()));
+    if on { c.get("glass_opacity").map(py::float).unwrap_or(0.55).clamp(0.15, 0.95) } else { 1.0 }
+}
 fn app() -> Option<Rc<App>> { APP.with(|a| a.borrow().clone()) }
 
 impl App {
@@ -204,10 +215,11 @@ impl App {
     }
 
     fn restyle(&self) {
-        let c = crate::config::load_config();
-        let mode = c.get("glass").map(py::s).unwrap_or("theme".into());
-        let on = mode == "on" || (mode == "theme" && crate::looks::installed_theme().is_some());
-        let g = if on { c.get("glass_opacity").map(py::float).unwrap_or(0.55).clamp(0.15, 0.95) } else { 1.0 };
+        let g = glass_level();
+        if g < 1.0 && SOFTWARE.with(|s| s.get()) {
+            if self.win.global::<T>().get_glass() >= 1.0 { self.toast("Glass shows the next time Hyprsidius opens"); }
+            return;
+        }
         self.win.global::<T>().set_glass(g as f32);
     }
 
@@ -405,7 +417,7 @@ fn diag_text() -> String {
     let mb = |b: u64| format!("{:.0}", b as f64 / 1048576.0);
     format!("memory {} MB resident = own {} · libraries {} · graphics {} · fair share {} MB\nrenderer {}\n{}",
             mb(own + libs + gfx), mb(own), mb(libs), mb(gfx), mb(crate::procinfo::pss(std::process::id() as i64)),
-            std::env::var("SLINT_BACKEND").unwrap_or("winit (femtovg OpenGL)".into()),
+            std::env::var("SLINT_BACKEND").unwrap_or_else(|_| if SOFTWARE.with(|s| s.get()) { "winit · software (CPU)".into() } else { "winit · femtovg (OpenGL)".into() }),
             if std::env::var_os("WAYLAND_DISPLAY").is_some() { "wayland" } else { "x11" })
 }
 
@@ -424,9 +436,18 @@ fn single_instance() -> Option<std::os::unix::net::UnixListener> {
 pub fn run(start_page: Option<String>) -> i32 {
     let Some(listener) = single_instance() else { return 0 };
     unsafe { lean_malloc(); }
-    let sel = slint::BackendSelector::new().with_winit_window_attributes_hook(|a| {
-        use slint::winit_030::winit::platform::wayland::WindowAttributesExtWayland;
+    // Drawn on the CPU it needs a fraction of the memory (no GPU driver in the process); see-through glass needs
+    // the GPU renderer, so that's used when glass is on.
+    let glass = glass_level() < 1.0;
+    let mut sel = slint::BackendSelector::new();
+    if std::env::var_os("SLINT_BACKEND").is_none() {
+        sel = sel.backend_name("winit".into()).renderer_name(if glass || std::env::var("HYPRSIDIUS_RENDERER").as_deref() == Ok("gl") { "femtovg".into() } else { "software".into() });
+    }
+    SOFTWARE.with(|s| s.set(!glass && std::env::var("HYPRSIDIUS_RENDERER").as_deref() != Ok("gl") && std::env::var_os("SLINT_BACKEND").is_none()));
+    let sel = sel.with_winit_window_attributes_hook(|a| {
+        use slint::winit_030::winit::platform::{wayland::WindowAttributesExtWayland, x11::WindowAttributesExtX11};
         let a = WindowAttributesExtWayland::with_name(a, paths::APP_ID, paths::APP_ID);
+        let a = WindowAttributesExtX11::with_name(a, paths::APP_ID, paths::APP_ID);
         a.with_transparent(true)
     });
     if let Err(e) = sel.select() { eprintln!("hyprsidius: no window backend: {}", e); }

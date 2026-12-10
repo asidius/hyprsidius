@@ -1,0 +1,35 @@
+# Builds the x86_64 binary when the version changes, attaches it to a release and puts it on the bin branch
+# (install.sh downloads it from either place).
+name: release
+on:
+  push:
+    branches: [main]
+    paths: [VERSION]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-22.04   # older glibc, so the binary runs on every supported setup
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y libfontconfig1-dev libxkbcommon-dev
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cd rust && cargo build --release --locked
+      - name: Check the version
+        run: test "$(rust/target/release/hyprsidius --version)" = "$(tr -d '[:space:]' < VERSION)"
+      - name: Package
+        run: |
+          mkdir out && cp rust/target/release/hyprsidius out/hyprsidius-x86_64
+          (cd out && sha256sum hyprsidius-x86_64 > hyprsidius-x86_64.sha256)
+          echo "V=$(tr -d '[:space:]' < VERSION)" >> "$GITHUB_ENV"
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ env.V }}
+          name: Hyprsidius ${{ env.V }}
+          files: out/*
+      - name: Update the bin branch
+        run: |
+          cd out && cp ../VERSION . && git init -q -b bin && git add -A
+          git -c user.name=github-actions -c user.email=actions@github.com commit -qm "Hyprsidius $V binary (x86_64)"
+          git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" bin

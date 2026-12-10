@@ -27,14 +27,29 @@ Your settings in `~/.config/hyprsidius` are always kept, and a copy is saved to
 
 | What | Where |
 |---|---|
-| App | `~/.local/share/hyprsidius/` |
-| Command | `~/.local/bin/hyprsidius` |
+| Program (one file, Rust) | `~/.local/bin/hyprsidius` |
+| Its data (themes, icons, mvpn, helper scripts) | `~/.local/share/hyprsidius/` |
 | Launcher | `~/.local/share/applications/dev.ptdev.Hyprsidius.desktop` |
 | Icons | `~/.local/share/icons/hicolor/` |
 | Settings and backups | `~/.config/hyprsidius/` |
 | Generated Hyprland file | `~/.config/hypr/hyprsidius-rules.lua` (loaded by one line in `hyprland.lua`) |
 
+Since 7.0.0 Hyprsidius is a single Rust program (window, background service and tray icon), about 30 MB of
+memory with the window open and 13 MB for the service and tray. It needs no Python or Qt. mvpn stays its own
+app, and the install and setup scripts stay shell scripts.
+
+## Building
+
+```fish
+cd rust; cargo build --release        # target/release/hyprsidius
+```
+
+`HYPRSIDIUS_APP_DIR=app target/release/hyprsidius` runs it from the source tree. The tests in `rust/tests`
+compare it with the Python version it replaced (`app/`), which is kept for that.
+
 ## Releasing a new version
 
-1. Bump `VERSION` in `app/core.py` and in the `VERSION` file.
-2. Commit and push to `main`. Installed copies show the update banner the next time the app opens.
+1. Bump the version in `rust/Cargo.toml`, the `VERSION` file and `app/core.py`.
+2. Build the release binary and put it on the `bin` branch (`hyprsidius-x86_64` and its `.sha256`), which
+   `install.sh` downloads. The workflow in `.github/workflows/release.yml` does this on push when it can.
+3. Commit and push to `main`. Installed copies show the update banner the next time the app opens.

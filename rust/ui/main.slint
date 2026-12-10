@@ -537,10 +537,10 @@ component RowItem inherits Rectangle {
         // ---- running program
         if root.rd.type == "process": HorizontalLayout {
             padding-left: 20px; padding-right: 16px; spacing: 14px; min-height: 76px;
-            Rectangle {
+            VerticalLayout { alignment: center; Rectangle {
                 width: 42px; height: 42px; border-radius: 12px; background: T.raised2; border-width: 1px; border-color: T.line2;
                 Image { source: root.rd.icon; width: 26px; height: 26px; colorize: root.rd.symbolic ? T.dim : transparent; }
-            }
+            } }
             VerticalLayout {
                 horizontal-stretch: 1; spacing: 3px; alignment: center;
                 Text { text: root.rd.title; color: T.text; font-size: 14px; font-weight: 700; overflow: elide; }
@@ -559,11 +559,11 @@ component RowItem inherits Rectangle {
             Rectangle {
                 width: 80px;
                 if root.rd.is-self: Tag { x: parent.width - self.width; text: "THIS APP"; tint: T.dim; }
-                if !root.rd.is-self: HorizontalLayout {
+                if !root.rd.is-self: VerticalLayout { alignment: center; HorizontalLayout {
                     alignment: end; spacing: 8px;
                     IconBtn { glyph: "✕"; tip: "Close: asks it to quit"; clicked => { Api.act-str(root.rd.id, "close"); } }
                     IconBtn { glyph: "⏻"; danger: true; tip: "Force quit: stops it now, unsaved work is lost"; clicked => { Api.ask-force(root.rd.id, root.rd.title); } }
-                }
+                } }
             }
         }
     }

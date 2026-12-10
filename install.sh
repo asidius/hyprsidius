@@ -6,64 +6,71 @@
 set -e
 cd "$(dirname "$0")"
 
-# What the app needs: Python with Qt 6 (PySide6) for the window, and GObject for the tray, default apps and
-# wallpaper colours. Each system gets them its own way.
-gui_ok(){ /usr/bin/python3 -c 'import gi; gi.require_version("GdkPixbuf","2.0"); from gi.repository import Gio, GdkPixbuf; from PySide6 import QtQuick, QtQuickControls2' >/dev/null 2>&1; }
+# Hyprsidius is one program (written in Rust) plus its data files. All it needs from the system is a few
+# small tools most desktops already have: notify-send for messages and xrandr for X11 apps' primary monitor.
 need(){
   if [ -n "$HYPRSIDIUS_IN_APP" ]; then echo "NEEDS_PACKAGES: $*"; exit 3; fi   # in-app updater opens a terminal for the password
 }
-if [ -f /run/ostree-booted ] && command -v rpm-ostree >/dev/null; then          # Bazzite / Fedora Atomic
-  if ! gui_ok; then
-    need python3-gobject python3-pyside6
-    echo ":: Adding python3-gobject and python3-pyside6 to the system image"
-    sudo rpm-ostree install --idempotent --apply-live --allow-inactive python3-gobject python3-pyside6 \
-      || sudo rpm-ostree install --idempotent --allow-inactive python3-gobject python3-pyside6
-    gui_ok || echo "NOTE: reboot once, then Hyprsidius can open (the packages are layered)"
-  fi
-elif command -v pacman >/dev/null; then                                           # Omarchy, CachyOS, Arch
-  DEPS=(python python-gobject gdk-pixbuf2 libnotify xorg-xrandr pyside6 qt6-declarative)
-  MISSING="$(pacman -T "${DEPS[@]}" 2>/dev/null || true)"
+if command -v pacman >/dev/null && ! [ -f /run/ostree-booted ]; then             # Omarchy, CachyOS, Arch
+  MISSING="$(pacman -T libnotify xorg-xrandr fontconfig curl 2>/dev/null || true)"
   if [ -n "$MISSING" ]; then
     need $MISSING
     sudo env OMARCHY_ALLOW_DIRECT_PACMAN=1 pacman -S --needed --noconfirm $MISSING   # Omarchy's guard allows it
   fi
-elif command -v dnf >/dev/null; then                                              # Fedora (not image-based)
-  gui_ok || { need python3-gobject python3-pyside6; sudo dnf install -y python3-gobject python3-pyside6 libnotify; }
-else
-  gui_ok || echo "NOTE: install Python GObject and PySide6 (Qt 6) with your package manager"
 fi
 
 APP="$HOME/.local/share/hyprsidius"
 BIN="$HOME/.local/bin/hyprsidius"
 
-NEW="$(sed -n 's/^VERSION = "\(.*\)"/\1/p' app/core.py)"
+NEW="$(tr -d '[:space:]' < VERSION)"
 OLD="$(cat "$APP/VERSION" 2>/dev/null || true)"
 [ -z "$OLD" ] && { [ -f "$APP/main.py" ] || [ -d "$HOME/.local/share/hypr-floatsize" ]; } && OLD="an earlier version"
 if [ -n "$OLD" ]; then echo ":: Upgrading Hyprsidius $OLD -> $NEW (your settings are kept)"; else echo ":: Installing Hyprsidius $NEW"; fi
 
 mkdir -p "$APP" "$HOME/.local/bin" "$HOME/.local/share/applications"
-# the classic GTK window is gone: drop its files from older installs
-rm -f "$APP"/gui.py "$APP"/*_ui.py "$APP"/layout.py "$APP"/glass.css
-for f in app/*.py; do
-  install -m644 "$f" "$APP/$(basename "$f")"
-done
+
+# The program: a build in this folder, else the published one for this version, else build it here
+REPO="asidius/hyprsidius"
+GOT="$(mktemp)"
+trap 'rm -f "$GOT" "$GOT.sha"' EXIT
+ok_bin(){ [ -s "$1" ] && chmod 755 "$1" && [ "$("$1" --version 2>/dev/null)" = "$NEW" ]; }
+fetch_bin(){  # url of the binary; its .sha256 next to it
+  curl -fsSL --max-time 120 -o "$GOT" "$1" 2>/dev/null || return 1
+  if curl -fsSL --max-time 30 -o "$GOT.sha" "$1.sha256" 2>/dev/null; then
+    [ "$(cut -d' ' -f1 < "$GOT.sha")" = "$(sha256sum "$GOT" | cut -d' ' -f1)" ] || { echo "!! download damaged, trying another source"; return 1; }
+  fi
+  ok_bin "$GOT"
+}
+ARCH="$(uname -m)"
+if ok_bin rust/target/release/hyprsidius; then
+  cp rust/target/release/hyprsidius "$GOT"
+elif [ "$ARCH" = x86_64 ] && { fetch_bin "https://github.com/$REPO/releases/download/v$NEW/hyprsidius-x86_64" \
+                              || fetch_bin "https://raw.githubusercontent.com/$REPO/bin/hyprsidius-x86_64"; }; then
+  :
+elif command -v cargo >/dev/null; then
+  echo ":: Building Hyprsidius (a few minutes, once)"
+  (cd rust && cargo build --release --locked 2>&1 | tail -3) && cp rust/target/release/hyprsidius "$GOT" && ok_bin "$GOT" \
+    || { echo "!! The build failed"; exit 1; }
+else
+  echo "!! Couldn't download Hyprsidius $NEW for $ARCH. Check your internet connection and try again,"
+  echo "   or install Rust (rustup) so it can be built here."
+  exit 1
+fi
+# the Python app is gone: drop its files from older installs
+rm -f "$APP"/*.py "$APP"/glass.css
+rm -rf "$APP/qt" "$APP/__pycache__"
 for f in app/*.sh; do
   install -m755 "$f" "$APP/$(basename "$f")"
 done
-rm -rf "$APP/__pycache__" "$APP/themes" "$APP/icons" "$APP/extras" "$APP/qt"
+rm -rf "$APP/themes" "$APP/icons" "$APP/extras"
 cp -r app/themes "$APP/themes"
-cp -r app/qt "$APP/qt"
-rm -rf "$APP/qt/__pycache__"
 cp -r app/extras "$APP/extras"
 chmod +x "$APP"/extras/*/*.sh 2>/dev/null || true
 cp -r app/icons "$APP/icons"
 echo "$NEW" > "$APP/VERSION"
 
-cat > "$BIN" <<EOF
-#!/bin/sh
-exec /usr/bin/python3 "$APP/main.py" "\$@"
-EOF
-chmod 755 "$BIN"
+# replace the program in one step: a running copy keeps its old file until it restarts
+install -m755 "$GOT" "$BIN.new" && mv -f "$BIN.new" "$BIN"
 
 # App icon (also used by the tray and notifications)
 ICONS="$HOME/.local/share/icons/hicolor"

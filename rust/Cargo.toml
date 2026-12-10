@@ -1,6 +1,6 @@
 [package]
 name = "hyprsidius"
-version = "6.0.6"
+version = "7.0.0"
 edition = "2021"
 description = "Set up and tune Omarchy, CachyOS (Hyprland or KDE) and Bazzite"
 license = "MIT"

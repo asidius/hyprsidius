@@ -3,7 +3,7 @@ import json, os, shutil, subprocess, sys, copy, difflib
 sys.path.insert(0, "/tmp/audit/rs")
 import fakehypr
 ROOT = "/tmp/audit/pg"
-RUST = "/home/claude/hyprsidius/rust/target/debug/hyprsidius"
+RUST = os.environ.get("RUSTBIN", "/home/claude/hyprsidius/rust/target/debug/hyprsidius")
 PYD = ["/usr/bin/python3.12", "/home/claude/hyprsidius/rust/tests/pydump.py"]
 mons = [{"id": 0, "name": "DP-1", "make": "Dell", "model": "SE2416H", "description": "Dell SE2416H", "x": 0, "y": 0, "width": 1920, "height": 1080,
          "refreshRate": 60.0, "scale": 1.0, "transform": 0, "vrr": False, "disabled": False, "availableModes": ["1920x1080@60.00Hz", "1280x720@60.00Hz"],
