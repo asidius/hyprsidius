@@ -2,183 +2,12 @@
 open, and lets go of the list when you leave it."""
 
 import os
-import signal
-from pathlib import Path
 
 from gi.repository import Adw, GLib, Gtk, Pango
 
+from procinfo import app_info, background, human, kill, mem_total, open_apps  # noqa: F401
+
 esc = GLib.markup_escape_text
-PAGE = os.sysconf("SC_PAGE_SIZE")
-# never offered: killing these takes the desktop (or Hyprsidius) down with them
-PROTECTED = {"Hyprland", "hyprland", "Xwayland", "systemd", "dbus-daemon", "dbus-broker", "dbus-broker-lau",
-             "pipewire", "pipewire-pulse", "wireplumber", "quickshell", "qs", "uwsm", "hyprpolkitagent",
-             "xdg-desktop-portal", "xdg-desktop-portal-hyprland", "xdg-desktop-portal-gtk", "gnome-keyring-daemon",
-             "polkit-gnome-authentication-agent-1", "sddm", "login", "sh", "bash", "fish", "zsh", "(sd-pam)",
-             "at-spi-bus-launcher", "at-spi2-registryd", "gvfsd", "kwalletd6", "elephant", "walker", "hypridle",
-             "swayosd-server", "mako", "waybar", "noctalia", "noctalia-shell"}
-
-
-def _rss(pid):
-    try:
-        return int(Path(f"/proc/{pid}/statm").read_text().split()[1]) * PAGE
-    except (OSError, ValueError, IndexError):
-        return 0
-
-
-def _comm(pid):
-    try:
-        return Path(f"/proc/{pid}/comm").read_text().strip()
-    except OSError:
-        return ""
-
-
-def _cmdline(pid):
-    try:
-        return Path(f"/proc/{pid}/cmdline").read_bytes().replace(b"\0", b" ").decode(errors="replace").strip()
-    except OSError:
-        return ""
-
-
-def human(n):
-    for unit in ("B", "KB", "MB", "GB"):
-        if n < 1024 or unit == "GB":
-            return f"{n:.0f} {unit}" if unit in ("B", "KB") else f"{n:.1f} {unit}"
-        n /= 1024
-
-
-def _tree():
-    """{ppid: [child pids]} for all processes, read once per refresh."""
-    kids = {}
-    for d in Path("/proc").iterdir():
-        if not d.name.isdigit():
-            continue
-        try:
-            st = (d / "stat").read_text()
-            ppid = int(st[st.rindex(")") + 2:].split()[1])
-        except (OSError, ValueError, IndexError):
-            continue
-        kids.setdefault(ppid, []).append(int(d.name))
-    return kids
-
-
-def _tree_rss(pid, kids):
-    """Memory of a program with all its helper processes (browsers and Electron apps run many)."""
-    total, todo, seen = 0, [pid], set()
-    while todo:
-        p = todo.pop()
-        if p in seen:
-            continue
-        seen.add(p)
-        total += _rss(p)
-        todo += kids.get(p, [])
-    return total
-
-
-def mem_total():
-    try:
-        for ln in Path("/proc/meminfo").read_text().splitlines():
-            k, v = ln.split(":", 1)
-            if k == "MemTotal":
-                total = int(v.split()[0]) * 1024
-            elif k == "MemAvailable":
-                avail = int(v.split()[0]) * 1024
-        return total, total - avail
-    except (OSError, ValueError, UnboundLocalError):
-        return 0, 0
-
-
-_APPINFO = {}
-
-
-def app_info(cls):
-    """(friendly name, icon) for a window class, from the app's launcher entry."""
-    if cls in _APPINFO:
-        return _APPINFO[cls]
-    from gi.repository import Gio
-    info = None
-    for cand in (cls, cls.lower(), cls.split(".")[-1].lower()):
-        try:
-            info = Gio.DesktopAppInfo.new(cand + ".desktop")
-        except TypeError:
-            info = None
-        if info:
-            break
-    if not info:
-        for group in Gio.DesktopAppInfo.search(cls) or []:
-            for did in group:
-                info = Gio.DesktopAppInfo.new(did)
-                if info and (info.get_startup_wm_class() or "").lower() == cls.lower():
-                    break
-                info = None
-            if info:
-                break
-    if not info:
-        for group in (Gio.DesktopAppInfo.search(cls) or [])[:1]:
-            info = Gio.DesktopAppInfo.new(group[0]) if group else None
-    name = info.get_name() if info else cls
-    icon = info.get_icon() if info else None
-    _APPINFO[cls] = (name or cls, icon)
-    return _APPINFO[cls]
-
-
-def open_apps():
-    """[{pid, name, cls, titles, workspace, rss}] from Hyprland's window list, one entry per process."""
-    from core import get_clients
-    kids = _tree()
-    apps = {}
-    for c in get_clients() or []:
-        pid = c.get("pid") or 0
-        if pid <= 0:
-            continue
-        cls = c.get("class") or _comm(pid) or "?"
-        a = apps.setdefault(pid, {"pid": pid, "cls": cls, "name": app_info(cls)[0], "titles": [],
-                                  "workspace": (c.get("workspace") or {}).get("name", ""),
-                                  "rss": _tree_rss(pid, kids)})
-        if c.get("title"):
-            a["titles"].append(c["title"])
-    return sorted(apps.values(), key=lambda a: -a["rss"])
-
-
-def background(skip):
-    """Your other processes (not kernel, not system services), biggest first."""
-    me, own = os.getuid(), os.getpid()
-    out = []
-    for d in Path("/proc").iterdir():
-        if not d.name.isdigit():
-            continue
-        pid = int(d.name)
-        if pid in skip or pid == own or pid == os.getppid():
-            continue
-        try:
-            if d.stat().st_uid != me:
-                continue
-        except OSError:
-            continue
-        name = _comm(pid)
-        cmd = _cmdline(pid)
-        if not name or not cmd or name in PROTECTED or "hyprsidius" in cmd:
-            continue
-        out.append({"pid": pid, "name": name, "cmd": cmd, "rss": _rss(pid)})
-    return sorted(out, key=lambda a: -a["rss"])[:60]
-
-
-def kill(pid, force):
-    """Returns (ok, message). Only your own processes, never the protected ones."""
-    name = _comm(pid)
-    if not name:
-        return False, "It already quit"
-    if name in PROTECTED:
-        return False, f"{name} keeps your desktop running; not stopped"
-    try:
-        if Path(f"/proc/{pid}").stat().st_uid != os.getuid():
-            return False, "That isn't your program"
-        os.kill(pid, signal.SIGKILL if force else signal.SIGTERM)
-    except ProcessLookupError:
-        return False, "It already quit"
-    except PermissionError:
-        return False, "Not allowed to stop it"
-    return True, f"{'Force quit' if force else 'Asked to close'}: {name}"
-
 
 CSS = """
 .proc-hero { padding: 18px 20px; border-radius: 16px;
@@ -304,8 +133,10 @@ def build(win, active):
         h = Gtk.Box(spacing=14)
         if is_app:
             icon = app_info(a["cls"])[1]
-            img = Gtk.Image.new_from_gicon(icon) if icon else Gtk.Image.new_from_icon_name(
-                "application-x-executable-symbolic")
+            if icon and icon.startswith("/"):
+                img = Gtk.Image.new_from_file(icon)
+            else:
+                img = Gtk.Image.new_from_icon_name(icon or "application-x-executable-symbolic")
         else:
             img = Gtk.Image.new_from_icon_name("system-run-symbolic")
         img.add_css_class("proc-icon")

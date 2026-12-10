@@ -20,7 +20,7 @@ if [ -f /run/ostree-booted ] && command -v rpm-ostree >/dev/null; then          
     gui_ok || echo "NOTE: reboot once, then Hyprsidius can open (the packages are layered)"
   fi
 elif command -v pacman >/dev/null; then                                           # Omarchy, CachyOS, Arch
-  DEPS=(python python-gobject python-cairo gtk4 libadwaita libnotify xorg-xrandr)
+  DEPS=(python python-gobject python-cairo gtk4 libadwaita libnotify xorg-xrandr pyside6)
   MISSING="$(pacman -T "${DEPS[@]}" 2>/dev/null || true)"
   if [ -n "$MISSING" ]; then need $MISSING; sudo pacman -S --needed --noconfirm $MISSING; fi
 elif command -v dnf >/dev/null; then                                              # Fedora (not image-based)
@@ -44,8 +44,10 @@ done
 for f in app/*.sh; do
   install -m755 "$f" "$APP/$(basename "$f")"
 done
-rm -rf "$APP/__pycache__" "$APP/themes" "$APP/icons" "$APP/extras"
+rm -rf "$APP/__pycache__" "$APP/themes" "$APP/icons" "$APP/extras" "$APP/qt"
 cp -r app/themes "$APP/themes"
+cp -r app/qt "$APP/qt"
+rm -rf "$APP/qt/__pycache__"
 cp -r app/extras "$APP/extras"
 chmod +x "$APP"/extras/*/*.sh 2>/dev/null || true
 cp -r app/icons "$APP/icons"
@@ -76,6 +78,22 @@ cat > "$HOME/.local/share/applications/dev.ptdev.Hyprsidius.desktop" <<EOF
 Name=Hyprsidius
 Comment=Set up and tune Omarchy, CachyOS (Hyprland or KDE) and Bazzite
 Exec=$BIN
+Icon=dev.ptdev.Hyprsidius
+StartupWMClass=dev.ptdev.Hyprsidius
+Terminal=false
+Type=Application
+Categories=Settings;Utility;
+Actions=newlook;
+
+[Desktop Action newlook]
+Name=New look (preview)
+Exec=$BIN --qt
+EOF
+cat > "$HOME/.local/share/applications/dev.ptdev.HyprsidiusQt.desktop" <<EOF
+[Desktop Entry]
+Name=Hyprsidius (new look preview)
+Comment=The Qt redesign of Hyprsidius, page by page
+Exec=$BIN --qt
 Icon=dev.ptdev.Hyprsidius
 StartupWMClass=dev.ptdev.Hyprsidius
 Terminal=false

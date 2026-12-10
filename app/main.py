@@ -24,6 +24,14 @@ def main(argv):
         from gui import run_gui
         return run_gui()
     cmd, args = argv[0], argv[1:]
+    if cmd == "--qt":  # the new look (preview while pages move over)
+        from qt.app import run
+        return run([sys.argv[0]])
+    if cmd == "--gtk":  # the classic window, optionally on one page: --gtk --page <key>
+        import gui
+        if len(args) >= 2 and args[0] == "--page":
+            gui.START_PAGE = args[1]
+        return gui.run_gui()
     if cmd == "--daemon":
         from daemon import run_daemon
         return run_daemon()

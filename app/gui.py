@@ -699,75 +699,8 @@ scrollbar slider { border-radius: 999px; }
 
 
 # ---------------------------------------------------------------- sidebar layout
-NAV_GROUPS = ["Desktop", "Input", "Apps and gaming", "System"]
-NAV = {  # page key: (icon, group)
-    "windows": ("focus-windows-symbolic", "Desktop"),
-    "scenes": ("view-paged-symbolic", "Desktop"),
-    "wsbehave": ("view-grid-symbolic", "Desktop"),
-    "monitors": ("video-display-symbolic", "Desktop"),
-    "look": ("preferences-desktop-appearance-symbolic", "Desktop"),
-    "omarchyshell": ("user-desktop-symbolic", "Desktop"),
-    "noirglass": ("preferences-desktop-appearance-symbolic", "Desktop"),
-    "keybinds": ("input-keyboard-symbolic", "Input"),
-    "mouse": ("input-mouse-symbolic", "Input"),
-    "apps": ("view-app-grid-symbolic", "Apps and gaming"),
-    "kdeapps": ("view-app-grid-symbolic", "Apps and gaming"),
-    "gaming": ("input-gaming-symbolic", "Apps and gaming"),
-    "terminal": ("utilities-terminal-symbolic", "Apps and gaming"),
-    "artcraft": ("applications-graphics-symbolic", "Apps and gaming"),
-    "power": ("system-shutdown-symbolic", "System"),
-    "processes": ("utilities-system-monitor-symbolic", "System"),
-    "vpn": ("network-vpn-symbolic", "System"),
-    "tweaks": ("applications-engineering-symbolic", "System"),
-    "system": ("computer-symbolic", "System"),
-    "settings": ("emblem-system-symbolic", "System"),
-}
+from navmeta import NAV, NAV_GROUPS, NAV_WORDS, PAGE_DESC  # noqa: E402
 
-PAGE_DESC = {
-    "windows": "Sizes and positions for each app's windows",
-    "scenes": "Save how your windows are laid out and bring it back",
-    "wsbehave": "How each workspace treats windows, and which apps open where",
-    "monitors": "Resolution, refresh rate, scaling and arrangement",
-    "look": "Borders, gaps, blur and colours",
-    "omarchyshell": "Omarchy's bar, launcher and menus in place of Noctalia",
-    "noirglass": "The Noir Glass theme and window borders",
-    "keybinds": "Every shortcut, and your own",
-    "mouse": "Pointer, scrolling and focus",
-    "apps": "Install the apps you use",
-    "kdeapps": "Install the apps you use",
-    "gaming": "Gaming packages, Proton, MangoHud and launch options",
-    "terminal": "kitty, fish, Starship, fastfetch and their colours",
-    "artcraft": "Open-source creative apps",
-    "power": "Lock, screen off and sleep",
-    "processes": "What's running, and closing it",
-    "vpn": "mvpn: Mullvad with split tunnelling",
-    "tweaks": "Performance repos, schedulers and fixes",
-    "system": "Set up this PC, USB replug and your setup",
-    "settings": "Hyprsidius itself: tray, updates, backups",
-}
-
-NAV_WORDS = {  # extra search words per page, for settings that only appear on some PCs or have other names
-    "windows": "float size rules position class",
-    "scenes": "layout save restore",
-    "wsbehave": "workspace gaming home apps move block",
-    "monitors": "display scale scaling resolution refresh rate hz hdr gdk primary vrr",
-    "look": "theme colour color border gaps blur rounding opacity animation wallpaper",
-    "omarchyshell": "bar launcher quickshell noctalia menu",
-    "keybinds": "shortcut hotkey keys screenshot",
-    "mouse": "cursor sensitivity focus follow scroll",
-    "apps": "install packages",
-    "kdeapps": "install packages discord spotify helium",
-    "gaming": "steam proton mangohud launch options fsr gamemode",
-    "terminal": "fastfetch starship kitty fish prompt colours btop logo",
-    "artcraft": "art flatpak pdf",
-    "power": "lock idle sleep suspend screen off",
-    "processes": "kill task manager running close force quit",
-    "vpn": "mullvad mvpn split tunnel",
-    "tweaks": "cachyos repo scheduler performance folio cursor undo",
-    "system": "usb replug dongle audio tray update setup backup",
-    "settings": "tray icon updates autostart glass opacity backup export import",
-    "noirglass": "theme kde borders colours wallpaper",
-}
 
 # ---------------------------------------------------------------- main window
 class Window(Adw.ApplicationWindow):
@@ -2953,6 +2886,9 @@ def spawn_cmd(cmd):
                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
+START_PAGE = None  # main.py --gtk --page <key>
+
+
 def run_gui():
     app = Adw.Application(application_id=APP_ID)
 
@@ -2972,5 +2908,10 @@ def run_gui():
                                                   Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION + 2)
         fix_dark_accent()
     app.connect("startup", setup)
-    app.connect("activate", lambda a: (a.props.active_window or Window(a)).present())
+    def activate(a):
+        w = a.props.active_window or Window(a)
+        if START_PAGE and START_PAGE in getattr(w, "pages", {}):
+            w.stack.set_visible_child_name(START_PAGE)
+        w.present()
+    app.connect("activate", activate)
     return app.run(None)
