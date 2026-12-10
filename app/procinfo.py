@@ -43,29 +43,39 @@ def human(n):
         n /= 1024
 
 
+_SID = {}
+
+
 def _tree():
-    """{ppid: [child pids]} for all processes, read once per refresh."""
+    """{ppid: [child pids]} for all processes, read once per refresh (and each one's session, in _SID)."""
     kids = {}
+    _SID.clear()
     for d in Path("/proc").iterdir():
         if not d.name.isdigit():
             continue
         try:
             st = (d / "stat").read_text()
-            ppid = int(st[st.rindex(")") + 2:].split()[1])
+            f = st[st.rindex(")") + 2:].split()
+            ppid, sid = int(f[1]), int(f[3])
         except (OSError, ValueError, IndexError):
             continue
         kids.setdefault(ppid, []).append(int(d.name))
+        _SID[int(d.name)] = sid
     return kids
 
 
 def _tree_rss(pid, kids):
-    """Memory of a program with all its helper processes (browsers and Electron apps run many)."""
+    """Memory of a program with all its helper processes (browsers and Electron apps run many). Programs it
+    started in a session of their own (a terminal it opened, Hyprsidius's service and tray) are their own
+    programs, not helpers, so they aren't counted."""
     total, todo, seen = 0, [pid], set()
     while todo:
         p = todo.pop()
         if p in seen:
             continue
         seen.add(p)
+        if p != pid and _SID.get(p) == p and _SID.get(pid) != p:
+            continue  # started its own session: a separate program
         total += _rss(p)
         todo += kids.get(p, [])
     return total

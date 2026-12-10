@@ -94,8 +94,41 @@ def mono(rid, text, rich=False, height=None):
     return row(rid, "mono", value=text, rich=rich, height=height)
 
 
+def thumb(path, height):
+    """A small copy of a picture, made once and kept in ~/.cache/hyprsidius: decoding a 2560 × 1440 wallpaper
+    every time a page opens costs memory the app then keeps."""
+    import hashlib
+    import os
+    p = Path(path)
+    try:
+        st = p.stat()
+        out = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "hyprsidius" / "thumbs" / (
+            hashlib.sha1(f"{p}:{st.st_mtime_ns}:{height}".encode()).hexdigest()[:16] + ".png")
+        if out.exists():
+            return str(out)
+        from PySide6.QtGui import QImageReader
+        r = QImageReader(str(p))
+        size = r.size()
+        if not size.isValid() or size.height() <= height:
+            return str(p)
+        r.setScaledSize(size.scaled(size.width() * height // size.height(), height, Qt_keep()))
+        img = r.read()
+        if img.isNull():
+            return str(p)
+        out.parent.mkdir(parents=True, exist_ok=True)
+        img.save(str(out))
+        return str(out)
+    except Exception:
+        return str(path)
+
+
+def Qt_keep():
+    from PySide6.QtCore import Qt
+    return Qt.KeepAspectRatio
+
+
 def image(rid, path, height=180):
-    return row(rid, "image", value=str(path), height=height)
+    return row(rid, "image", value=thumb(path, height * 2), height=height)
 
 
 def expander(rid, title, subtitle, open_, icon=None, actions=None):

@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import QtQuick.Dialogs
+import QtQuick.Shapes
 
 ApplicationWindow {
     id: win
@@ -165,30 +166,32 @@ ApplicationWindow {
     }
     Shortcut { sequence: "Escape"; onActivated: { if (search.text) search.text = "" } }
 
-    // ================================================================ backdrop: accent glow and a dot grid,
-    // painted once per window size (nothing animates here, so it costs nothing afterwards)
-    Canvas {
+    // ================================================================ backdrop: an accent glow and a dot grid,
+    // drawn by the GPU from a gradient and a tiny tiled picture (no full-window image kept in memory)
+    Shape {
         anchors.fill: parent
-        onWidthChanged: requestPaint()
-        onHeightChanged: requestPaint()
-        onPaint: {
-            const c = getContext("2d")
-            c.reset()
-            const cx = width * 0.72, cy = -40, r = Math.max(width, height) * 0.62
-            const g = c.createRadialGradient(cx, cy, 0, cx, cy, r)
-            const a = t.accent
-            g.addColorStop(0, Qt.rgba(a.r, a.g, a.b, 0.13))
-            g.addColorStop(0.45, Qt.rgba(a.r, a.g, a.b, 0.04))
-            g.addColorStop(1, Qt.rgba(a.r, a.g, a.b, 0))
-            c.fillStyle = g
-            c.fillRect(0, 0, width, height)
-            for (let y = 12; y < height; y += 24) {
-                const fade = Math.max(0, 1 - y / (height * 0.8))
-                if (fade <= 0) break
-                c.fillStyle = Qt.rgba(1, 1, 1, 0.055 * fade)
-                for (let x = 12; x < width; x += 24) c.fillRect(x, y, 1.5, 1.5)
+        ShapePath {
+            strokeWidth: 0; strokeColor: "transparent"
+            fillGradient: RadialGradient {
+                centerX: win.width * 0.72; centerY: -40; focalX: centerX; focalY: centerY
+                centerRadius: Math.max(win.width, win.height) * 0.62; focalRadius: 0
+                GradientStop { position: 0; color: Qt.alpha(t.accent, 0.13) }
+                GradientStop { position: 0.45; color: Qt.alpha(t.accent, 0.04) }
+                GradientStop { position: 1; color: Qt.alpha(t.accent, 0) }
             }
+            startX: 0; startY: 0
+            PathLine { x: win.width; y: 0 }
+            PathLine { x: win.width; y: win.height }
+            PathLine { x: 0; y: win.height }
+            PathLine { x: 0; y: 0 }
         }
+    }
+    Image {
+        anchors.left: parent.left; anchors.right: parent.right; y: 0
+        height: 720
+        source: "dots.png"
+        fillMode: Image.TileHorizontally
+        smooth: false
     }
 
     RowLayout {

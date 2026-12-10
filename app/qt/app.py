@@ -252,6 +252,7 @@ class Bridge(QObject):
     def left(self, key):
         if key in self._pages:
             self._pages[key].left()
+        self.later(400, trim)
 
     @Slot(result=bool)
     def takeJobs(self):
@@ -418,9 +419,35 @@ def _single_instance(bridge):
     return srv
 
 
+def _lean_malloc():
+    """glibc keeps freed memory for reuse: per-thread arenas, and big buffers (decoded pictures) on the heap
+    once the mmap threshold has crept up. Fewer arenas and a fixed threshold give it back to the system."""
+    try:
+        import ctypes
+        libc = ctypes.CDLL("libc.so.6")
+        libc.mallopt(-8, 2)            # M_ARENA_MAX
+        libc.mallopt(-3, 256 * 1024)   # M_MMAP_THRESHOLD: big buffers are mapped, and unmapped when freed
+        return libc
+    except (OSError, AttributeError):
+        return None
+
+
+LIBC = None
+
+
+def trim():
+    """Hand freed memory back to the system (after leaving a page)."""
+    if LIBC is not None:
+        try:
+            LIBC.malloc_trim(0)
+        except Exception:
+            pass
+
+
 def run(argv, start_page=None):
-    global START_PAGE
+    global START_PAGE, LIBC
     START_PAGE = start_page
+    LIBC = _lean_malloc()
     # Hyprsidius draws its own controls: the desktop's Qt style (Kvantum, qt6ct, Breeze) must not restyle them
     os.environ["QT_QUICK_CONTROLS_STYLE"] = "Basic"
     os.environ.pop("QT_QUICK_CONTROLS_CONF", None)
