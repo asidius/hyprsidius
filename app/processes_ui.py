@@ -223,7 +223,7 @@ def build(win, active):
     _css()
     state = {"bg": bool(getattr(win, "_proc_bg", False)), "q": "", "sig": None}
     scroll = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER, vexpand=True)
-    clamp = Adw.Clamp(maximum_size=760, margin_top=18, margin_bottom=24, margin_start=16, margin_end=16)
+    clamp = Adw.Clamp(maximum_size=600, margin_top=6, margin_bottom=24, margin_start=22, margin_end=22)
     scroll.set_child(clamp)
     box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
     clamp.set_child(box)
@@ -232,9 +232,9 @@ def build(win, active):
     hero = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10, css_classes=["proc-hero"])
     top = Gtk.Box(spacing=16)
     left = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, hexpand=True)
-    left.append(Gtk.Label(label="Running programs", xalign=0, css_classes=["title-2"]))
-    left.append(Gtk.Label(label="Close asks a program to quit. Force quit stops it at once.", xalign=0,
-                          wrap=True, css_classes=["dim-label"]))
+    left.append(Gtk.Label(label="MEMORY IN USE", xalign=0, css_classes=["nav-group"]))
+    left.append(Gtk.Label(label="✕ asks a program to quit. The red button stops it at once (unsaved work is lost).",
+                          xalign=0, wrap=True, css_classes=["dim-label", "caption"], margin_top=4))
     top.append(left)
     num = Gtk.Box(spacing=4, valign=Gtk.Align.CENTER)
     used_lbl = Gtk.Label(css_classes=["big"])

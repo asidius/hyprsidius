@@ -615,15 +615,87 @@ BASE_CSS = (".tray-preview-dark { background: #1e1f22; } "
                               "row.search-hit, list.boxed-list > row.search-hit, .search-hit "
                               "{ background-image: linear-gradient(alpha(@accent_bg_color, 0.30), alpha(@accent_bg_color, 0.30)); "
                               "box-shadow: inset 0 0 0 2px @accent_bg_color; } "
-                              # sidebar: rounded rows, accent-tinted selection, pill search
-                              "list.navigation-sidebar > row { border-radius: 10px; margin: 1px 8px; min-height: 0; "
-                              "padding: 5px 10px; } "
-                              "list.navigation-sidebar > row:selected { "
-                              "background-color: alpha(@accent_bg_color, 0.22); color: @accent_color; } "
-                              "list.navigation-sidebar > row:selected image { color: @accent_color; } "
-                              "list.navigation-sidebar > row:hover:not(:selected) { "
-                              "background-color: alpha(currentColor, 0.06); } "
-                              ".sidebar-search { border-radius: 999px; min-height: 34px; }")
+                              "")
+
+
+# Hyprsidius's own look over libadwaita: dark-first, soft depth, accent used for light and edges only (never for
+# text, so a dark theme accent can't turn text black). Works in light mode too: everything is relative to the
+# theme's own text colour.
+THEME_CSS = """
+/* ---- frame */
+headerbar { background: transparent; box-shadow: none; border-bottom: 1px solid alpha(@window_fg_color, 0.06);
+  min-height: 50px; }
+headerbar .heading { font-weight: 800; letter-spacing: 0.2px; }
+.hs-sidebar { background-color: alpha(@window_fg_color, 0.025); border-right: 1px solid alpha(@window_fg_color, 0.06); }
+.hs-content { background-image: radial-gradient(ellipse at 100% 0%, alpha(@accent_bg_color, 0.10), transparent 55%); }
+
+/* ---- sidebar */
+.sidebar-search { border-radius: 12px; min-height: 36px; background-color: alpha(@window_fg_color, 0.06);
+  border: 1px solid alpha(@window_fg_color, 0.06); box-shadow: none; }
+.sidebar-search:focus-within { border-color: alpha(@accent_bg_color, 0.7);
+  box-shadow: 0 0 0 3px alpha(@accent_bg_color, 0.18); }
+list.navigation-sidebar { background: transparent; }
+list.navigation-sidebar > row { border-radius: 10px; margin: 1px 10px; padding: 7px 10px; min-height: 0;
+  color: alpha(@window_fg_color, 0.72); transition: background-color 150ms ease, color 150ms ease; }
+list.navigation-sidebar > row image { color: alpha(@window_fg_color, 0.55); }
+list.navigation-sidebar > row:hover { background-color: alpha(@window_fg_color, 0.05); color: @window_fg_color; }
+list.navigation-sidebar > row:selected, list.navigation-sidebar > row:selected:hover {
+  background-color: transparent; color: @window_fg_color;
+  background-image: linear-gradient(90deg, alpha(@accent_bg_color, 0.34), alpha(@accent_bg_color, 0.06));
+  box-shadow: inset 3px 0 0 @accent_bg_color; }
+list.navigation-sidebar > row:selected label { color: @window_fg_color; font-weight: 700; }
+list.navigation-sidebar > row:selected image { color: @window_fg_color; }
+.nav-group { font-size: 7.5pt; font-weight: 800; letter-spacing: 1.4px; color: alpha(@window_fg_color, 0.42); }
+
+/* ---- page text */
+preferencesgroup > box > box.header .heading, preferencesgroup .header label.heading {
+  font-size: 12.5pt; font-weight: 800; letter-spacing: -0.1px; }
+preferencesgroup .header label.dim-label { opacity: 0.62; }
+
+/* ---- surfaces */
+list.boxed-list, .card {
+  border-radius: 16px; background-color: alpha(@window_fg_color, 0.045);
+  border: 1px solid alpha(@window_fg_color, 0.07);
+  box-shadow: 0 1px 0 alpha(white, 0.03) inset, 0 3px 10px alpha(black, 0.10); }
+list.boxed-list > row { background-color: transparent; }
+list.boxed-list > row:not(:last-child) { border-bottom: 1px solid alpha(@window_fg_color, 0.06); }
+list.boxed-list > row.activatable:hover, list.boxed-list > row.expander > box > list > row:hover {
+  background-color: alpha(@window_fg_color, 0.035); }
+row.expander list.nested { background-color: alpha(black, 0.12); }
+
+/* ---- controls */
+button { border-radius: 10px; font-weight: 600; }
+button.circular { border-radius: 999px; }
+button.pill { border-radius: 999px; padding: 8px 22px; }
+button.suggested-action {
+  background-image: linear-gradient(135deg, shade(@accent_bg_color, 1.18), @accent_bg_color);
+  box-shadow: 0 6px 18px alpha(@accent_bg_color, 0.32); }
+button.suggested-action:hover { background-image: linear-gradient(135deg, shade(@accent_bg_color, 1.3),
+  shade(@accent_bg_color, 1.08)); }
+button.destructive-action {
+  background-image: linear-gradient(135deg, shade(@destructive_bg_color, 1.15), @destructive_bg_color);
+  box-shadow: 0 6px 18px alpha(@destructive_bg_color, 0.28); }
+button.flat:hover { background-color: alpha(@window_fg_color, 0.07); }
+entry, spinbutton, dropdown > button { border-radius: 10px; }
+switch { border-radius: 999px; }
+switch:checked { background-image: linear-gradient(135deg, shade(@accent_bg_color, 1.15), @accent_bg_color); }
+switch > slider { border-radius: 999px; box-shadow: 0 2px 6px alpha(black, 0.3); }
+levelbar block.filled { background-image: linear-gradient(90deg, shade(@accent_bg_color, 0.9),
+  shade(@accent_bg_color, 1.25)); }
+toast { border-radius: 14px; }
+popover > contents { border-radius: 14px; }
+dialog-host > dialog.alert sheet, window.dialog.alert { border-radius: 20px; }
+scrollbar slider { border-radius: 999px; }
+
+/* ---- page header */
+.page-head { padding: 24px 22px 8px 22px; }
+.page-tile { min-width: 44px; min-height: 44px; border-radius: 14px; color: @accent_fg_color;
+  background-image: linear-gradient(135deg, shade(@accent_bg_color, 1.35), shade(@accent_bg_color, 0.85));
+  box-shadow: inset 0 1px 0 alpha(white, 0.28), inset 0 -1px 0 alpha(black, 0.15); }
+.page-tile image { color: @accent_fg_color; -gtk-icon-size: 22px; }
+.page-title { font-size: 19pt; font-weight: 800; letter-spacing: -0.4px; }
+.page-sub { opacity: 0.6; }
+"""
 
 
 # ---------------------------------------------------------------- sidebar layout
@@ -649,6 +721,29 @@ NAV = {  # page key: (icon, group)
     "tweaks": ("applications-engineering-symbolic", "System"),
     "system": ("computer-symbolic", "System"),
     "settings": ("emblem-system-symbolic", "System"),
+}
+
+PAGE_DESC = {
+    "windows": "Sizes and positions for each app's windows",
+    "scenes": "Save how your windows are laid out and bring it back",
+    "wsbehave": "How each workspace treats windows, and which apps open where",
+    "monitors": "Resolution, refresh rate, scaling and arrangement",
+    "look": "Borders, gaps, blur and colours",
+    "omarchyshell": "Omarchy's bar, launcher and menus in place of Noctalia",
+    "noirglass": "The Noir Glass theme and window borders",
+    "keybinds": "Every shortcut, and your own",
+    "mouse": "Pointer, scrolling and focus",
+    "apps": "Install the apps you use",
+    "kdeapps": "Install the apps you use",
+    "gaming": "Gaming packages, Proton, MangoHud and launch options",
+    "terminal": "kitty, fish, Starship, fastfetch and their colours",
+    "artcraft": "Open-source creative apps",
+    "power": "Lock, screen off and sleep",
+    "processes": "What's running, and closing it",
+    "vpn": "mvpn: Mullvad with split tunnelling",
+    "tweaks": "Performance repos, schedulers and fixes",
+    "system": "Set up this PC, USB replug and your setup",
+    "settings": "Hyprsidius itself: tray, updates, backups",
 }
 
 NAV_WORDS = {  # extra search words per page, for settings that only appear on some PCs or have other names
@@ -688,7 +783,7 @@ class Window(Adw.ApplicationWindow):
         sidebar = self._build_sidebar()
         box = Gtk.Box()
         box.append(sidebar)
-        box.append(Gtk.Separator(orientation=Gtk.Orientation.VERTICAL))
+        self.stack.add_css_class("hs-content")
         box.append(self.stack)
 
         header = Adw.HeaderBar()
@@ -773,8 +868,8 @@ class Window(Adw.ApplicationWindow):
         sections.sort(key=lambda t: order.get(NAV.get(t[0], ("", "System"))[1], 99))
         self.titles = {}
         for key, title, builder in sections:
-            holder = Adw.Bin()
-            self.stack.add_titled(holder, key, title)
+            holder = Adw.Bin(vexpand=True)
+            self.stack.add_titled(self._page_frame(key, title, holder), key, title)
             self.pages[key] = (holder, builder)
             self.titles[key] = title
             self.rebuild(key)
@@ -900,7 +995,7 @@ class Window(Adw.ApplicationWindow):
 
     # ---- sidebar: grouped pages, and a search over every setting
     def _build_sidebar(self):
-        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, width_request=210)
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, width_request=220, css_classes=["hs-sidebar"])
         self.search = Gtk.SearchEntry(placeholder_text="Search settings  (Ctrl+F)", margin_top=10, margin_bottom=6,
                                       margin_start=10, margin_end=10, css_classes=["sidebar-search"])
         self.search.connect("search-changed", lambda *_: self._run_search())
@@ -922,6 +1017,30 @@ class Window(Adw.ApplicationWindow):
         self._nav_rows = {}
         return box
 
+    def _page_frame(self, key, title, holder):
+        """Page title strip (icon tile, name, one line on what's there) above the page, lined up with the
+        page's own column."""
+        frame = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        head = Gtk.Box(spacing=14, hexpand=True)
+        tile = Gtk.Box(css_classes=["page-tile"], valign=Gtk.Align.CENTER, halign=Gtk.Align.START,
+                       hexpand=False, vexpand=False, width_request=44, height_request=44)
+        img = Gtk.Image.new_from_icon_name(NAV.get(key, ("emblem-system-symbolic", ""))[0])
+        img.set_pixel_size(22)
+        img.set_halign(Gtk.Align.CENTER)
+        img.set_valign(Gtk.Align.CENTER)
+        img.set_hexpand(False)
+        tile.set_center_widget(img) if hasattr(tile, "set_center_widget") else tile.append(img)
+        head.append(tile)
+        txt = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, valign=Gtk.Align.CENTER, spacing=1, hexpand=True)
+        txt.append(Gtk.Label(label=title, xalign=0, css_classes=["page-title"]))
+        if PAGE_DESC.get(key):
+            txt.append(Gtk.Label(label=PAGE_DESC[key], xalign=0, wrap=True, css_classes=["page-sub"]))
+        head.append(txt)
+        clamp = Adw.Clamp(maximum_size=600, child=head, vexpand=False, css_classes=["page-head"])
+        frame.append(clamp)
+        frame.append(holder)
+        return frame
+
     def _add_nav_row(self, key, title):
         icon, group = NAV.get(key, ("emblem-system-symbolic", "System"))
         row = Gtk.ListBoxRow()
@@ -937,8 +1056,8 @@ class Window(Adw.ApplicationWindow):
     def _nav_header(row, before):
         grp = lambda r: NAV.get(r.get_name(), ("", "System"))[1]
         if before is None or grp(before) != grp(row):
-            lbl = Gtk.Label(label=grp(row), xalign=0, css_classes=["caption-heading", "dim-label"],
-                            margin_top=4 if before is None else 14, margin_bottom=2, margin_start=10)
+            lbl = Gtk.Label(label=grp(row).upper(), xalign=0, css_classes=["nav-group"],
+                            margin_top=6 if before is None else 16, margin_bottom=4, margin_start=20)
             row.set_header(lbl)
         else:
             row.set_header(None)
@@ -2805,6 +2924,29 @@ def apply_glass():
         Adw.StyleManager.get_default().set_color_scheme(Adw.ColorScheme.DEFAULT)
 
 
+def fix_dark_accent():
+    """Some themes (Omarchy's Matte Black, for one) make the accent nearly black, which leaves highlights,
+    switches and buttons invisible on a dark window. Then a soft light accent is used instead."""
+    import warnings
+    lbl = Gtk.Label()
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")  # StyleContext is deprecated, but it's the only way to read a theme colour
+        ok, col = lbl.get_style_context().lookup_color("accent_bg_color")
+        okw, win = lbl.get_style_context().lookup_color("window_bg_color")
+    if not ok:
+        return
+    lum = lambda c: 0.2126 * c.red + 0.7152 * c.green + 0.0722 * c.blue
+    if abs(lum(col) - (lum(win) if okw else 0.12)) > 0.18:
+        return  # stands out from the window: fine
+    light = lum(win) < 0.5 if okw else True
+    acc, fg = ("#e6e6e6", "#111111") if light else ("#2b2b2b", "#ffffff")
+    prov = Gtk.CssProvider()
+    prov.load_from_string(f"@define-color accent_bg_color {acc}; @define-color accent_color {acc}; "
+                          f"@define-color accent_fg_color {fg};")
+    Gtk.StyleContext.add_provider_for_display(Gdk.Display.get_default(), prov,
+                                              Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION + 3)
+
+
 def spawn_cmd(cmd):
     import subprocess
     subprocess.Popen(["bash", "-c", cmd], start_new_session=True, stdin=subprocess.DEVNULL,
@@ -2824,6 +2966,11 @@ def run_gui():
                                                   Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
         apply_glass()
         apply_omarchy_style()
+        look = Gtk.CssProvider()
+        look.load_from_string(THEME_CSS)
+        Gtk.StyleContext.add_provider_for_display(Gdk.Display.get_default(), look,
+                                                  Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION + 2)
+        fix_dark_accent()
     app.connect("startup", setup)
     app.connect("activate", lambda a: (a.props.active_window or Window(a)).present())
     return app.run(None)
