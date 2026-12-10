@@ -86,6 +86,7 @@ class Bridge(QObject):
     styleChanged = Signal()
     updateChanged = Signal()
     raiseWindow = Signal()
+    renderChanged = Signal()
     _done = Signal(object)  # background work finished: a callable, run on the main thread
 
     def __init__(self, app):
@@ -105,6 +106,32 @@ class Bridge(QObject):
         self._nav = [{"key": k, "title": P.TITLES.get(k, k), "icon": NAV.get(k, ("emblem-system-symbolic",))[0],
                       "group": NAV.get(k, ("", "System"))[1], "desc": PAGE_DESC.get(k, "")} for k in keys]
         self._timers = set()
+        self._render = "starting…"
+
+    # ---------------------------------------------------------------- what draws the window (Ctrl+Shift+D)
+    @Property(str, notify=renderChanged)
+    def renderInfo(self):
+        return self._render
+
+    def watch_render(self, win):
+        from PySide6.QtQuick import QSGRendererInterface
+        api = win.rendererInterface().graphicsApi() if win.rendererInterface() else None
+        names = {QSGRendererInterface.Software: "Software (CPU only)", QSGRendererInterface.OpenGL: "OpenGL",
+                 QSGRendererInterface.Vulkan: "Vulkan"}
+        self._render = names.get(api, str(api))
+        if api == QSGRendererInterface.OpenGL:
+            def gl():   # runs on the render thread, where the GL context is current
+                try:
+                    from PySide6.QtGui import QOpenGLContext
+                    f = QOpenGLContext.currentContext().functions()
+                    self._render = f"OpenGL · {f.glGetString(0x1F01)} · {f.glGetString(0x1F00)}"
+                except Exception as e:
+                    self._render = f"OpenGL · {e}"
+                self.renderChanged.emit()
+            win.beforeRendering.connect(gl, Qt.DirectConnection | Qt.SingleShotConnection)
+        loop = os.environ.get("QSG_RENDER_LOOP") or ""
+        self._render += f" · {QGuiApplication.platformName()}" + (f" · loop {loop}" if loop else "")
+        self.renderChanged.emit()
 
     # ---------------------------------------------------------------- ctx for pages
     def toast(self, msg):
@@ -419,6 +446,10 @@ def run(argv, start_page=None):
     engine.load(QUrl.fromLocalFile(str(HERE / "qml" / "Main.qml")))
     if not engine.rootObjects():
         return 1
+    try:
+        bridge.watch_render(engine.rootObjects()[0])
+    except Exception as e:
+        bridge._render = f"unknown ({e})"
     bridge.check_updates(True)
     upd = QTimer()
     upd.timeout.connect(lambda: bridge.check_updates(True))

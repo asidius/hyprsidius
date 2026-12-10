@@ -138,6 +138,31 @@ ApplicationWindow {
     }
     Shortcut { sequence: "Ctrl+F"; onActivated: search.forceActiveFocus() }
     Shortcut { sequence: "Ctrl+R"; onActivated: win.reload() }
+    Shortcut { sequence: "Ctrl+Shift+D"; onActivated: diag.visible = !diag.visible }
+
+    // ---- diagnostics: frames per second, what draws the window, what the last wheel turn reported
+    property string wheelInfo: "no wheel yet"
+    property int frames: 0
+    onFrameSwapped: frames++
+    Rectangle {
+        id: diag
+        visible: false
+        z: 20
+        anchors.top: parent.top; anchors.right: parent.right; anchors.margins: 16
+        width: 420; height: dcol.implicitHeight + 20; radius: 12
+        color: "#e6000000"; border.color: t.accent
+        property int fps: 0
+        Timer { running: diag.visible; repeat: true; interval: 1000
+                onTriggered: { diag.fps = win.frames; win.frames = 0 } }
+        Column {
+            id: dcol; x: 12; y: 10; width: parent.width - 24; spacing: 4
+            Label { text: "FPS " + diag.fps + "   (scroll to see it under load)"; color: t.text; font.family: t.mono; font.pixelSize: 12 }
+            Label { text: hs.renderInfo; color: t.text; font.family: t.mono; font.pixelSize: 11; wrapMode: Text.WrapAnywhere; width: parent.width }
+            Label { text: "wheel " + win.wheelInfo; color: t.text; font.family: t.mono; font.pixelSize: 11; wrapMode: Text.WrapAnywhere; width: parent.width }
+            Label { text: "screen " + Screen.width + "×" + Screen.height + " @" + Screen.devicePixelRatio + "x · refresh " + Math.round(Screen.refreshRate || 0) + " Hz"
+                    color: t.dim; font.family: t.mono; font.pixelSize: 11 }
+        }
+    }
     Shortcut { sequence: "Escape"; onActivated: { if (search.text) search.text = "" } }
 
     // ================================================================ backdrop: accent glow and a dot grid,
@@ -908,6 +933,8 @@ ApplicationWindow {
         function clamp(y) { return Math.max(view.originY, Math.min(view.originY + view.contentHeight - view.height, y)) }
         onWheel: ev => {
             win.lastWheel = Date.now()
+            win.wheelInfo = "angle " + ev.angleDelta.y + " · pixel " + ev.pixelDelta.y + " · device " +
+                            (ev.device ? ev.device.type + " " + ev.device.name : "?") + " · moved to " + Math.round(view.contentY)
             if (view.contentHeight <= view.height) return
             const pad = ev.device && ev.device.type === PointerDevice.TouchPad
             if (pad && ev.pixelDelta.y !== 0) {   // touchpad
