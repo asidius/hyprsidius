@@ -8,6 +8,7 @@ mod hooks;
 mod ipc;
 mod kde;
 mod keybinds;
+mod looks;
 mod misc;
 mod mouse;
 mod myterm;
@@ -25,6 +26,7 @@ mod terminal;
 mod tray;
 mod tweak_scripts;
 mod tweaks;
+mod ui;
 mod usbreplug;
 mod wsbehave;
 
@@ -133,7 +135,26 @@ fn run(a: &[&str]) -> i32 {
         ["--dump-script", "newpc", os, keys @ ..] => { print!("{}", tweaks::newpc_script(os, keys)); 0 }
         ["--daemon"] => service::run(true),
         ["--tray"] => service::run(false),
+        ["--dump-page", key, rest @ ..] => ui_dump(key, rest),
         ["--help"] | ["-h"] => { print!("{}", HELP); 0 }
         _ => { eprintln!("hyprsidius {}: not available in this build yet: {:?}", paths::VERSION, a); 2 }
     }
+}
+
+/// Headless page driver for tests: print a page's sections, or run actions (`id=json` ...) and print each result
+/// and the page after it, as JSON lines.
+fn ui_dump(key: &str, acts: &[&str]) -> i32 {
+    let mut e = ui::engine::Engine::new(std::sync::Arc::new(|| {}));
+    let wait: u64 = std::env::var("HS_WAIT").ok().and_then(|w| w.parse().ok()).unwrap_or(0);
+    println!("{}", serde_json::to_string(&e.sections(key)).unwrap());
+    for a in acts {
+        let (rid, val) = a.split_once('=').unwrap_or((a, "\"\""));
+        let v: serde_json::Value = serde_json::from_str(val).unwrap_or(serde_json::json!(val));
+        let r = e.act(key, rid, &v);
+        if wait > 0 { e.wait(wait); }
+        println!("{}", serde_json::to_string(&serde_json::json!({"result": r, "toasts": e.cx.toasts})).unwrap());
+        e.cx.toasts.clear();
+        println!("{}", serde_json::to_string(&e.sections(key)).unwrap());
+    }
+    0
 }

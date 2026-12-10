@@ -179,3 +179,15 @@ mod tests {
         assert_eq!(lua_q("a\"b\\c\nd"), "\"a\\\"b\\\\c d\"");
     }
 }
+
+/// Python's round(x) (ties to even) as an int.
+pub fn round0(x: f64) -> i64 { x.round_ties_even() as i64 }
+/// Python's round(x, 1).
+pub fn round1(x: f64) -> f64 { round_n(x, 1) }
+/// Python's round(x, n).
+pub fn round_n(x: f64, n: i32) -> f64 {
+    let p = 10f64.powi(n);
+    let r = (x * p).round_ties_even() / p;
+    // go through the shortest decimal form so 0.1 + 0.2 style noise doesn't leak
+    format!("{:.*}", n as usize, r).parse().unwrap_or(r)
+}
