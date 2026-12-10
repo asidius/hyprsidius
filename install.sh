@@ -35,7 +35,8 @@ GOT="$(mktemp "$APP/.dl.XXXXXX")"
 trap 'rm -f "$GOT" "$GOT.sha"' EXIT
 ok_bin(){ [ -s "$1" ] && chmod 755 "$1" && [ "$("$1" --version 2>/dev/null)" = "$NEW" ]; }
 fetch_bin(){  # url of the binary; its .sha256 next to it
-  curl -fsSL --max-time 120 -o "$GOT" "$1" 2>/dev/null || return 1
+  local e
+  e="$(curl -fsSL --retry 3 --connect-timeout 15 --max-time 900 -o "$GOT" "$1" 2>&1)" || { echo "!! download failed (${1##*/}): ${e##*$'\n'}"; return 1; }
   if curl -fsSL --max-time 30 -o "$GOT.sha" "$1.sha256" 2>/dev/null; then
     [ "$(cut -d' ' -f1 < "$GOT.sha")" = "$(sha256sum "$GOT" | cut -d' ' -f1)" ] || { echo "!! download damaged, trying another source"; return 1; }
   fi
@@ -52,8 +53,7 @@ elif command -v cargo >/dev/null; then
   (cd rust && cargo build --release --locked 2>&1 | tail -3) && cp rust/target/release/hyprsidius "$GOT" && ok_bin "$GOT" \
     || { echo "!! The build failed"; exit 1; }
 else
-  echo "!! Couldn't download Hyprsidius $NEW for $ARCH. Check your internet connection and try again,"
-  echo "   or install Rust (rustup) so it can be built here."
+  echo "!! Couldn't get Hyprsidius $NEW for $ARCH (see the lines above). Try again, or install Rust (rustup) so it can be built here."
   exit 1
 fi
 # the Python app is gone: drop its files from older installs

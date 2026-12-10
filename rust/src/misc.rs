@@ -359,7 +359,8 @@ pub fn update_in_place() -> (Option<bool>, String) {
         let log = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
         let _ = std::fs::write(paths::config_dir().join("last-update.log"), &log);
         if out.status.code() == Some(3) && log.contains("NEEDS_PACKAGES") { return Ok((None, "New packages are needed".into())); }
-        if !out.status.success() { return Ok((Some(false), log.trim().lines().last().unwrap_or("install failed").to_string())); }
+        if !out.status.success() { { let why: Vec<&str> = log.lines().filter(|l| l.starts_with("!!")).collect();
+            return Ok((Some(false), if why.is_empty() { log.trim().lines().last().unwrap_or("install failed").to_string() } else { why.join(" ") })); } }
         Ok((Some(true), "Updated".into()))
     })();
     let _ = std::fs::remove_dir_all(&tmp);
