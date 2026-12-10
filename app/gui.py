@@ -10,7 +10,7 @@ import gi
 
 gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
-from gi.repository import Adw, Gdk, Gio, GLib, GObject, Gtk  # noqa: E402
+from gi.repository import Adw, Gdk, Gio, GLib, GObject, Gtk, Pango  # noqa: E402
 
 import actions  # noqa: E402
 from core import (ANCHOR_LABELS, ANCHORS, APP_ID, CONFIG_FILE, LUA_CONF, POSITION_LABELS,  # noqa: E402
@@ -609,6 +609,54 @@ class AppDialog(Adw.Dialog):
         self.close()
 
 
+# ---------------------------------------------------------------- sidebar layout
+NAV_GROUPS = ["Desktop", "Input", "Apps and gaming", "System"]
+NAV = {  # page key: (icon, group)
+    "windows": ("focus-windows-symbolic", "Desktop"),
+    "scenes": ("view-paged-symbolic", "Desktop"),
+    "wsbehave": ("view-grid-symbolic", "Desktop"),
+    "monitors": ("video-display-symbolic", "Desktop"),
+    "look": ("preferences-desktop-appearance-symbolic", "Desktop"),
+    "omarchyshell": ("user-desktop-symbolic", "Desktop"),
+    "noirglass": ("preferences-desktop-appearance-symbolic", "Desktop"),
+    "keybinds": ("input-keyboard-symbolic", "Input"),
+    "mouse": ("input-mouse-symbolic", "Input"),
+    "apps": ("view-app-grid-symbolic", "Apps and gaming"),
+    "kdeapps": ("view-app-grid-symbolic", "Apps and gaming"),
+    "gaming": ("input-gaming-symbolic", "Apps and gaming"),
+    "terminal": ("utilities-terminal-symbolic", "Apps and gaming"),
+    "artcraft": ("applications-graphics-symbolic", "Apps and gaming"),
+    "power": ("system-shutdown-symbolic", "System"),
+    "processes": ("utilities-system-monitor-symbolic", "System"),
+    "vpn": ("network-vpn-symbolic", "System"),
+    "tweaks": ("applications-engineering-symbolic", "System"),
+    "system": ("computer-symbolic", "System"),
+    "settings": ("emblem-system-symbolic", "System"),
+}
+
+NAV_WORDS = {  # extra search words per page, for settings that only appear on some PCs or have other names
+    "windows": "float size rules position class",
+    "scenes": "layout save restore",
+    "wsbehave": "workspace gaming home apps move block",
+    "monitors": "display scale scaling resolution refresh rate hz hdr gdk primary vrr",
+    "look": "theme colour color border gaps blur rounding opacity animation wallpaper",
+    "omarchyshell": "bar launcher quickshell noctalia menu",
+    "keybinds": "shortcut hotkey keys screenshot",
+    "mouse": "cursor sensitivity focus follow scroll",
+    "apps": "install packages",
+    "kdeapps": "install packages discord spotify helium",
+    "gaming": "steam proton mangohud launch options fsr gamemode",
+    "terminal": "fastfetch starship kitty fish prompt colours btop logo",
+    "artcraft": "art flatpak pdf",
+    "power": "lock idle sleep suspend screen off",
+    "processes": "kill task manager running close force quit",
+    "vpn": "mullvad mvpn split tunnel",
+    "tweaks": "cachyos repo scheduler performance folio cursor undo",
+    "system": "usb replug dongle audio tray update setup backup",
+    "settings": "tray icon updates autostart glass opacity backup export import",
+    "noirglass": "theme kde borders colours wallpaper",
+}
+
 # ---------------------------------------------------------------- main window
 class Window(Adw.ApplicationWindow):
     def __init__(self, app):
@@ -620,7 +668,7 @@ class Window(Adw.ApplicationWindow):
 
         self.toasts = Adw.ToastOverlay()
         self.stack = Gtk.Stack(transition_type=Gtk.StackTransitionType.CROSSFADE, hexpand=True)
-        sidebar = Gtk.StackSidebar(stack=self.stack, width_request=190)
+        sidebar = self._build_sidebar()
         box = Gtk.Box()
         box.append(sidebar)
         box.append(Gtk.Separator(orientation=Gtk.Orientation.VERTICAL))
@@ -703,17 +751,27 @@ class Window(Adw.ApplicationWindow):
                          ("system", "System", lambda: SU.build_system(self))]
         self.set_title(f"Hyprsidius · {osdetect.LABELS[self.os]}")
         self.os_btn.set_label(osdetect.LABELS[self.os] + ("  (manual)" if osdetect.overridden(self.cfg) else ""))
+        # pages in the order of their sidebar groups
+        order = {g: i for i, g in enumerate(NAV_GROUPS)}
+        sections.sort(key=lambda t: order.get(NAV.get(t[0], ("", "System"))[1], 99))
+        self.titles = {}
         for key, title, builder in sections:
             holder = Adw.Bin()
             self.stack.add_titled(holder, key, title)
             self.pages[key] = (holder, builder)
+            self.titles[key] = title
             self.rebuild(key)
+            self._add_nav_row(key, title)
+        first = self.nav.get_row_at_index(0)
+        if first is not None:
+            self.nav.select_row(first)
 
         # the Programs list is only read while that page is open, and dropped when you leave it
         self._last_page = self.stack.get_visible_child_name()
 
         def page_changed(*_):
             name = self.stack.get_visible_child_name()
+            self._select_nav(name)
             if "processes" in (name, self._last_page) and name != self._last_page:
                 self.rebuild("processes")
             self._last_page = name
@@ -823,6 +881,174 @@ class Window(Adw.ApplicationWindow):
 
     ALIASES = {"themes": "look", "appearance": "look", "defaults": "apps", "profiles": "monitors"}
 
+    # ---- sidebar: grouped pages, and a search over every setting
+    def _build_sidebar(self):
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, width_request=210)
+        self.search = Gtk.SearchEntry(placeholder_text="Search settings  (Ctrl+F)", margin_top=8, margin_bottom=4,
+                                      margin_start=8, margin_end=8)
+        self.search.connect("search-changed", lambda *_: self._run_search())
+        self.search.connect("activate", lambda *_: self._open_first_result())
+        self.search.connect("stop-search", lambda *_: self.search.set_text(""))
+        box.append(self.search)
+        self.nav = Gtk.ListBox(selection_mode=Gtk.SelectionMode.SINGLE, css_classes=["navigation-sidebar"])
+        self.nav.set_header_func(self._nav_header)
+        self.nav.connect("row-selected", self._nav_selected)
+        self.results = Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE, css_classes=["navigation-sidebar"],
+                                   visible=False)
+        self.results.connect("row-activated", lambda _l, row: self._open_result(row))
+        self.no_results = Gtk.Label(label="Nothing found", css_classes=["dim-label"], margin_top=24, visible=False)
+        inner = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        for w in (self.nav, self.results, self.no_results):
+            inner.append(w)
+        box.append(Gtk.ScrolledWindow(child=inner, vexpand=True, hscrollbar_policy=Gtk.PolicyType.NEVER))
+        self._index = None
+        self._nav_rows = {}
+        return box
+
+    def _add_nav_row(self, key, title):
+        icon, group = NAV.get(key, ("emblem-system-symbolic", "System"))
+        row = Gtk.ListBoxRow()
+        b = Gtk.Box(spacing=10, margin_top=2, margin_bottom=2)
+        b.append(Gtk.Image.new_from_icon_name(icon))
+        b.append(Gtk.Label(label=title, xalign=0))
+        row.set_child(b)
+        row.set_name(key)  # the page key travels in the widget name (Python attributes on rows don't stick)
+        self.nav.append(row)
+        self._nav_rows[key] = row
+
+    @staticmethod
+    def _nav_header(row, before):
+        grp = lambda r: NAV.get(r.get_name(), ("", "System"))[1]
+        if before is None or grp(before) != grp(row):
+            lbl = Gtk.Label(label=grp(row), xalign=0, css_classes=["caption-heading", "dim-label"],
+                            margin_top=4 if before is None else 14, margin_bottom=2, margin_start=10)
+            row.set_header(lbl)
+        else:
+            row.set_header(None)
+
+    def _nav_selected(self, _lb, row):
+        if row is not None and self.stack.get_visible_child_name() != row.get_name():
+            self.stack.set_visible_child_name(row.get_name())
+
+    def _select_nav(self, key):
+        row = self._nav_rows.get(key)
+        if row is not None and self.nav.get_selected_row() is not row:
+            self.nav.select_row(row)
+
+    def _build_index(self):
+        """Every group and row on every page: (text to match, title, where, page key, widget)."""
+        import html
+        import re
+        clean = lambda t: html.unescape(re.sub(r"<[^>]+>", "", t or "")).strip()
+        idx = []
+        for key, (holder, _b) in self.pages.items():
+            page_title = self.titles.get(key, key)
+            idx.append((f"{page_title} {NAV_WORDS.get(key, '')}".lower(), page_title, "Page", key, None))
+            root = holder.get_child()
+            if root is None:
+                continue
+            stack = [(root, "", "")]
+            while stack:
+                w, group, exp = stack.pop()
+                if isinstance(w, Adw.PreferencesGroup):
+                    group, exp = clean(w.get_title()), ""
+                    if group:
+                        idx.append((f"{group} {clean(w.get_description())}".lower(), group, page_title, key, w))
+                elif isinstance(w, Adw.PreferencesRow) and not isinstance(w, Adw.EntryRow):
+                    t = clean(w.get_title())
+                    sub = clean(w.get_subtitle()) if hasattr(w, "get_subtitle") else ""
+                    if t:
+                        where = " › ".join(x for x in (page_title, exp or group) if x)
+                        idx.append((f"{t} {sub} {group} {exp}".lower(), t, where, key, w))
+                    if isinstance(w, Adw.ExpanderRow) and t:
+                        exp = t
+                if isinstance(w, Gtk.Popover):
+                    continue  # menus inside rows: their items aren't settings
+                c = w.get_last_child()
+                while c is not None:
+                    stack.append((c, group, exp))
+                    c = c.get_prev_sibling()
+        return idx
+
+    def _run_search(self):
+        q = self.search.get_text().strip().lower()
+        for c in list(self.results):
+            self.results.remove(c)
+        self._hits = []
+        if not q:
+            self.results.set_visible(False)
+            self.no_results.set_visible(False)
+            self.nav.set_visible(True)
+            return
+        if self._index is None:
+            self._index = self._build_index()
+        words = q.split()
+        hits = []
+        seen = set()
+        for text, title, where, key, w in self._index:
+            if all(x in text for x in words):
+                k = (title, where)
+                if k in seen:
+                    continue
+                seen.add(k)
+                tl = title.lower()
+                rank = 0 if tl.startswith(q) else 1 if q in tl else 2 if all(x in tl for x in words) else 3
+                hits.append((rank, len(title), title, where, key, w))
+        hits.sort(key=lambda h: (h[0], h[1]))
+        for _r, _l, title, where, key, w in hits[:60]:
+            row = Gtk.ListBoxRow()
+            b = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, margin_top=3, margin_bottom=3)
+            b.append(Gtk.Label(label=title, xalign=0, ellipsize=Pango.EllipsizeMode.END))
+            b.append(Gtk.Label(label=where, xalign=0, ellipsize=Pango.EllipsizeMode.END,
+                               css_classes=["caption", "dim-label"]))
+            row.set_child(b)
+            row.set_tooltip_text(f"{title}\n{where}")
+            row.set_name(str(len(self._hits)))
+            self._hits.append((key, w))
+            self.results.append(row)
+        self.nav.set_visible(False)
+        self.results.set_visible(bool(hits))
+        self.no_results.set_visible(not hits)
+
+    def _open_first_result(self):
+        row = self.results.get_row_at_index(0)
+        if row is not None and self.results.get_visible():
+            self._open_result(row)
+
+    def _open_result(self, row):
+        """Show the page, open any section the setting sits in, scroll to it and flash it."""
+        key, w = self._hits[int(row.get_name())]
+        self.stack.set_visible_child_name(key)
+        if w is None:
+            return
+
+        def reveal():
+            if w.get_root() is None:  # the page was rebuilt since the search: just show the page
+                return False
+            p = w.get_parent()
+            while p is not None:
+                if isinstance(p, Adw.ExpanderRow):
+                    p.set_expanded(True)
+                p = p.get_parent()
+            GLib.timeout_add(350, lambda: (scroll_to(), False)[1])  # after any section has finished opening
+            return False
+
+        def scroll_to():
+            if w.get_root() is None:
+                return
+            sw = w.get_ancestor(Gtk.ScrolledWindow)
+            if sw is not None and sw.get_child() is not None:
+                from gi.repository import Graphene
+                ok, pt = w.compute_point(sw.get_child(), Graphene.Point())
+                if ok:
+                    adj = sw.get_vadjustment()
+                    adj.set_value(max(0, min(pt.y - 80, adj.get_upper() - adj.get_page_size())))
+            if w.get_focusable():
+                w.grab_focus()
+            w.add_css_class("search-hit")
+            GLib.timeout_add(2500, lambda: (w.remove_css_class("search-hit"), False)[1])
+        GLib.timeout_add(120, reveal)  # after the page swap, so the scroll lands
+
     def rebuild(self, key):
         key = self.ALIASES.get(key, key)
         if key not in self.pages:  # that page isn't shown on this setup
@@ -830,6 +1056,7 @@ class Window(Adw.ApplicationWindow):
         holder, builder = self.pages[key]
         old = holder.get_child()
         holder.set_child(builder())
+        self._index = None  # search index is rebuilt on the next search
         if old is not None:
             dispose_tree(old)
 
@@ -877,6 +1104,13 @@ class Window(Adw.ApplicationWindow):
 
     def on_key(self, ctrl, keyval, keycode, state):
         if not self._recording:
+            name = Gdk.keyval_name(keyval) or ""
+            if name.lower() == "f" and state & Gdk.ModifierType.CONTROL_MASK:
+                self.search.grab_focus()
+                return True
+            if name == "Escape" and self.search.get_text():
+                self.search.set_text("")
+                return True
             return False
         name = Gdk.keyval_name(keyval) or ""
         if name in MOD_KEYS:
@@ -2517,7 +2751,7 @@ def glass_css(a):
             f"  --popover-bg-color: rgba(14, 14, 15, {min(0.95, a + 0.3):.2f});\n}}\n"
             f"@define-color window_bg_color {c(a)};\n@define-color view_bg_color {c(a * 0.7)};\n"
             f"@define-color headerbar_bg_color {c(a * 0.45)};\n@define-color sidebar_bg_color {c(a * 0.45)};\n"
-            "stacksidebar, stacksidebar list { background: transparent; }\n"
+            "stacksidebar, stacksidebar list, list.navigation-sidebar { background: transparent; }\n"
             # GTK 4.24+ tells the compositor exactly where to blur (ext-background-effect). Without a
             # backdrop blur in the CSS it reports "nowhere", and Hyprland then skips blur for the window.
             "window.background, window.dialog, popover > contents { backdrop-filter: blur(20px); }\n")
@@ -2569,7 +2803,10 @@ def run_gui():
         Gtk.Window.set_default_icon_name("dev.ptdev.Hyprsidius")
         base = Gtk.CssProvider()
         base.load_from_string(".tray-preview-dark { background: #1e1f22; } "
-                              ".tray-preview-light { background: #e9e9e9; }")
+                              ".tray-preview-light { background: #e9e9e9; } "
+                              "row.search-hit, list.boxed-list > row.search-hit, .search-hit "
+                              "{ background-image: linear-gradient(alpha(@accent_bg_color, 0.30), alpha(@accent_bg_color, 0.30)); "
+                              "box-shadow: inset 0 0 0 2px @accent_bg_color; }")
         Gtk.StyleContext.add_provider_for_display(Gdk.Display.get_default(), base,
                                                   Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
         apply_glass()
