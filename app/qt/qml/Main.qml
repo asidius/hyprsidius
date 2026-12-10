@@ -49,6 +49,7 @@ ApplicationWindow {
     property string current: ""
     property var currentNav: hs.nav.find(n => n.key === current) || ({})
     property string flashRow: ""
+    property double lastWheel: 0   // live pages wait while you scroll, so a refresh never interrupts it
 
     function icon(name, col) { return name ? "image://icon/" + name + (col ? "?" + col : "") : "" }
     function act(id, value) { hs.act(current, id, value === undefined ? "" : value) }
@@ -457,9 +458,9 @@ ApplicationWindow {
     Timer {   // pages that change by themselves refresh while shown and the window is active
         interval: Math.max(1, hs.live(win.current)) * 1000
         running: !!win.current && hs.live(win.current) > 0 && win.active && win.visibility !== Window.Minimized
-                 && !ask.opened && !files.busy
+                 && !ask.opened && !files.busy && !list.moving
         repeat: true
-        onTriggered: win.reload()
+        onTriggered: if (Date.now() - win.lastWheel > 1500) win.reload()
     }
     Timer {
         id: jumpTimer; interval: 80
@@ -897,6 +898,8 @@ ApplicationWindow {
 
     // ================================================================ controls
     // Mouse wheel: about three lines per notch with a short glide; touchpads scroll one to one.
+    // On Wayland a mouse wheel also reports a tiny pixel distance (about 15 px a notch): going by that
+    // made scrolling crawl, so a mouse always goes by its notches.
     component WheelScroll: WheelHandler {
         id: wh
         property Flickable view
@@ -904,15 +907,18 @@ ApplicationWindow {
         acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
         function clamp(y) { return Math.max(view.originY, Math.min(view.originY + view.contentHeight - view.height, y)) }
         onWheel: ev => {
+            win.lastWheel = Date.now()
             if (view.contentHeight <= view.height) return
-            if (ev.pixelDelta.y !== 0) {   // touchpad
+            const pad = ev.device && ev.device.type === PointerDevice.TouchPad
+            if (pad && ev.pixelDelta.y !== 0) {   // touchpad
                 glide.stop()
                 view.contentY = wh.clamp(view.contentY - ev.pixelDelta.y)
                 return
             }
             const from = glide.running ? glide.to : view.contentY
             glide.stop()
-            glide.to = wh.clamp(from - ev.angleDelta.y * 1.25)
+            const notches = ev.angleDelta.y !== 0 ? ev.angleDelta.y / 120 : ev.pixelDelta.y / 15
+            glide.to = wh.clamp(from - notches * 160)
             glide.start()
         }
         property NumberAnimation glide: NumberAnimation {
