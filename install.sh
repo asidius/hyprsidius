@@ -31,7 +31,7 @@ mkdir -p "$APP" "$HOME/.local/bin" "$HOME/.local/share/applications"
 
 # The program: a build in this folder, else the published one for this version, else build it here
 REPO="asidius/hyprsidius"
-GOT="$(mktemp)"
+GOT="$(mktemp "$APP/.dl.XXXXXX")"
 trap 'rm -f "$GOT" "$GOT.sha"' EXIT
 ok_bin(){ [ -s "$1" ] && chmod 755 "$1" && [ "$("$1" --version 2>/dev/null)" = "$NEW" ]; }
 fetch_bin(){  # url of the binary; its .sha256 next to it
@@ -39,7 +39,7 @@ fetch_bin(){  # url of the binary; its .sha256 next to it
   if curl -fsSL --max-time 30 -o "$GOT.sha" "$1.sha256" 2>/dev/null; then
     [ "$(cut -d' ' -f1 < "$GOT.sha")" = "$(sha256sum "$GOT" | cut -d' ' -f1)" ] || { echo "!! download damaged, trying another source"; return 1; }
   fi
-  ok_bin "$GOT"
+  ok_bin "$GOT" || { echo "!! the published build isn't $NEW yet (it reports '$("$GOT" --version 2>&1 | head -1)')"; return 1; }
 }
 ARCH="$(uname -m)"
 if ok_bin rust/target/release/hyprsidius; then
