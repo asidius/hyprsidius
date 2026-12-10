@@ -333,7 +333,7 @@ impl Terminal {
             let ps = presets.clone();
             cx.bg("terminal", move || ps.iter().map(|n| (n.clone(), T::starship_preview(n))).collect::<Vec<_>>(), |p, cx, r| {
                 let me = p.as_any().downcast_mut::<Terminal>().unwrap();
-                me.previews = r.into_iter().map(|(n, s)| (n, if s.is_empty() { json!("(preview needs Starship installed)") } else { json!(s) })).collect();
+                me.previews = r.into_iter().map(|(n, s)| (n, if s.iter().all(|l| l.is_empty()) { json!("(preview needs Starship installed)") } else { json!(s) })).collect();
                 me.loading = false;
                 cx.dirty("terminal");
             });

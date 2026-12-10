@@ -133,6 +133,9 @@ fn run(a: &[&str]) -> i32 {
         ["--omarchy-shell-on", rest @ ..] => { let (ok, m) = omarchy::switch_on(rest.first().copied()); println!("{}", m); if ok { 0 } else { 1 } }
         ["--dump-script", "tweaks", sched, keys @ ..] => { print!("{}", tweaks::build_script(keys, sched)); 0 }
         ["--dump-script", "newpc", os, keys @ ..] => { print!("{}", tweaks::newpc_script(os, keys)); 0 }
+        [] => ui::window::run(None),
+        ["--page", p] => ui::window::run(Some(p.to_string())),
+        ["--qt"] | ["--gtk"] => ui::window::run(None),
         ["--daemon"] => service::run(true),
         ["--tray"] => service::run(false),
         ["--dump-page", key, rest @ ..] => ui_dump(key, rest),

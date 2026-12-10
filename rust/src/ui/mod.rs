@@ -7,3 +7,6 @@ pub mod p_input;
 pub mod p_system;
 pub mod p_windows;
 pub mod pages;
+pub mod icons;
+pub mod theme;
+pub mod window;
