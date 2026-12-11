@@ -27,6 +27,7 @@ mod tray;
 mod tweak_scripts;
 mod tweaks;
 mod ui;
+mod updates;
 mod usbreplug;
 mod wsbehave;
 
@@ -118,6 +119,12 @@ fn run(a: &[&str]) -> i32 {
             let (ok, m) = usbreplug::replug(s, None, None);
             println!("{}", m);
             if ok { 0 } else { 1 }
+        }
+        ["--check-updates"] => {
+            let items = updates::run_check(false);
+            for u in &items { println!("{}\t{}\t{}\t{}\t{}", u.kind, u.name, u.old, u.new, u.repo); }
+            println!("{} update(s)", items.len());
+            0
         }
         ["--tray-on"] => {
             if !hooks::watcher_present() { println!("!! The tray still can't start. Send this to Claude."); return 0; }

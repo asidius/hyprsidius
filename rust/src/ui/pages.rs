@@ -5,15 +5,15 @@ use crate::osdetect as O;
 use crate::procinfo as P;
 use serde_json::{json, Map, Value};
 
-pub const PAGES_HYPR: [&str; 18] = ["windows", "scenes", "wsbehave", "monitors", "look", "omarchyshell", "keybinds", "mouse", "apps",
-    "gaming", "terminal", "artcraft", "power", "processes", "vpn", "tweaks", "system", "settings"];
-pub const PAGES_KDE: [&str; 8] = ["noirglass", "kdeapps", "gaming", "terminal", "artcraft", "vpn", "tweaks", "system"];
+pub const PAGES_HYPR: [&str; 19] = ["windows", "scenes", "wsbehave", "monitors", "look", "omarchyshell", "keybinds", "mouse", "apps",
+    "gaming", "terminal", "artcraft", "power", "processes", "updates", "vpn", "tweaks", "system", "settings"];
+pub const PAGES_KDE: [&str; 9] = ["noirglass", "kdeapps", "gaming", "terminal", "artcraft", "updates", "vpn", "tweaks", "system"];
 pub const NAV_GROUPS: [&str; 4] = ["Desktop", "Input", "Apps and gaming", "System"];
 
 pub fn title(k: &str) -> &'static str {
     match k { "windows" => "Windows", "scenes" => "Scenes", "wsbehave" => "Workspaces", "monitors" => "Monitors", "look" => "Look",
         "omarchyshell" => "Omarchy bar", "keybinds" => "Keybinds", "mouse" => "Mouse and focus", "apps" | "kdeapps" => "Apps", "gaming" => "Gaming",
-        "terminal" => "Terminal", "artcraft" => "ArtCraft", "power" => "Power", "processes" => "Programs", "vpn" => "VPN", "tweaks" => "Tweaks",
+        "terminal" => "Terminal", "artcraft" => "ArtCraft", "power" => "Power", "processes" => "Programs", "updates" => "Updates", "vpn" => "VPN", "tweaks" => "Tweaks",
         "system" => "System", "settings" => "Settings", "noirglass" => "Noir Glass", _ => "" }
 }
 
@@ -27,6 +27,7 @@ pub fn nav(k: &str) -> (&'static str, &'static str) {
         "terminal" => ("utilities-terminal-symbolic", "Apps and gaming"), "artcraft" => ("applications-graphics-symbolic", "Apps and gaming"),
         "power" => ("system-shutdown-symbolic", "System"),
         "processes" => ("view-list-bullet-symbolic|view-list-symbolic|utilities-system-monitor-symbolic", "System"),
+        "updates" => ("software-update-available-symbolic|system-software-update-symbolic|view-refresh-symbolic", "System"),
         "vpn" => ("network-vpn-symbolic", "System"), "tweaks" => ("applications-engineering-symbolic", "System"), "system" => ("computer-symbolic", "System"),
         _ => ("emblem-system-symbolic", "System"),
     }
@@ -40,7 +41,7 @@ pub fn desc(k: &str) -> &'static str {
         "noirglass" => "The Noir Glass theme and window borders", "keybinds" => "Every shortcut, and your own", "mouse" => "Pointer, scrolling and focus",
         "apps" | "kdeapps" => "Install the apps you use", "gaming" => "Gaming packages, Proton, MangoHud and launch options",
         "terminal" => "kitty, fish, Starship, fastfetch and their colours", "artcraft" => "Open-source creative apps", "power" => "Lock, screen off and sleep",
-        "processes" => "What's running, and closing it", "vpn" => "mvpn: Mullvad with split tunnelling", "tweaks" => "Performance repos, schedulers and fixes",
+        "processes" => "What's running, and closing it", "updates" => "Updates from every repo, the AUR and Flatpak", "vpn" => "mvpn: Mullvad with split tunnelling", "tweaks" => "Performance repos, schedulers and fixes",
         "system" => "Set up this PC, USB replug and your setup", "settings" => "Hyprsidius itself: tray, updates, backups", _ => "",
     }
 }
@@ -53,7 +54,7 @@ pub fn words(k: &str) -> &'static str {
         "keybinds" => "shortcut hotkey keys screenshot", "mouse" => "cursor sensitivity focus follow scroll", "apps" => "install packages",
         "kdeapps" => "install packages discord spotify helium", "gaming" => "steam proton mangohud launch options fsr gamemode",
         "terminal" => "fastfetch starship kitty fish prompt colours btop logo", "artcraft" => "art flatpak pdf", "power" => "lock idle sleep suspend screen off",
-        "processes" => "kill task manager running close force quit", "vpn" => "mullvad mvpn split tunnel", "tweaks" => "cachyos repo scheduler performance folio cursor undo",
+        "processes" => "kill task manager running close force quit", "updates" => "upgrade pacman repo aur flatpak notify omarchy cachyos newer version", "vpn" => "mullvad mvpn split tunnel", "tweaks" => "cachyos repo scheduler performance folio cursor undo",
         "system" => "usb replug dongle audio tray update setup backup", "settings" => "tray icon updates autostart glass opacity backup export import",
         "noirglass" => "theme kde borders colours wallpaper", _ => "",
     }
@@ -62,6 +63,7 @@ pub fn words(k: &str) -> &'static str {
 pub fn page_keys(os: &str) -> Vec<&'static str> {
     let mut keys: Vec<&str> = if O::is_hyprland(os) { PAGES_HYPR.iter().copied().filter(|k| *k != "omarchyshell" || os == O::CACHY_HYPR).collect() }
                               else { PAGES_KDE.iter().copied().filter(|k| *k != "vpn" || os == O::CACHY_KDE).collect() };
+    if !crate::updates::available() || os == O::BAZZITE { keys.retain(|k| *k != "updates"); }
     keys.sort_by_key(|k| NAV_GROUPS.iter().position(|g| *g == nav(k).1).unwrap_or(99));
     keys
 }
@@ -133,7 +135,7 @@ pub fn make(key: &str) -> Option<Box<dyn Page>> {
         "monitors" => Box::new(D::Monitors::new()), "look" => Box::new(D::Look::new()), "omarchyshell" => Box::new(S::OmarchyShell::new()),
         "keybinds" => Box::new(I::Keybinds::new()), "mouse" => Box::new(I::Mouse::new()), "apps" => Box::new(A::Apps::new()), "kdeapps" => Box::new(A::KdeApps::new()),
         "gaming" => Box::new(A::Gaming::new()), "terminal" => Box::new(A::Terminal::new()), "artcraft" => Box::new(A::ArtCraft::new()), "power" => Box::new(S::Power::new()),
-        "processes" => Box::new(Programs::new()), "vpn" => Box::new(S::Vpn::new()), "tweaks" => Box::new(S::Tweaks::new()), "system" => Box::new(S::System::new()),
+        "processes" => Box::new(Programs::new()), "updates" => Box::new(S::Updates::new()), "vpn" => Box::new(S::Vpn::new()), "tweaks" => Box::new(S::Tweaks::new()), "system" => Box::new(S::System::new()),
         "settings" => Box::new(S::Settings::new()), "noirglass" => Box::new(S::NoirGlass::new()),
         _ => return None,
     })

@@ -632,3 +632,88 @@ impl Page for OmarchyShell {
         })
     }
 }
+
+// ---------------------------------------------------------------- Updates
+pub struct Updates { d: Map<String, Value>, busy: bool }
+impl Updates { pub fn new() -> Self { Updates { d: Map::new(), busy: false } } }
+
+impl Page for Updates {
+    crate::page_common!();
+    fn sections(&mut self, _cx: &mut Cx) -> Vec<Value> {
+        use crate::updates as U;
+        let cfg = C::load_config();
+        let uc = cfg.get("updates").cloned().unwrap_or(Value::Null);
+        let g = |k: &str, s: Value| v(&self.d, k, s);
+        let (when, items) = match U::load() { Some((t, i)) => (Some(t), i), None => (None, vec![]) };
+        let status = if self.busy { "Checking every repo…".to_string() } else { match when {
+            None => "Not checked yet".into(),
+            Some(t) if items.is_empty() => format!("Everything is up to date · checked {}", U::ago(t)),
+            Some(t) => format!("{} update{} · checked {}", items.len(), if items.len() == 1 { "" } else { "s" }, U::ago(t)) } };
+        let mut out = vec![sec("Updates", vec![
+            info("status", &status, "Compares what's installed with every repo in pacman.conf, so a newer build in a later repo shows up too. Nothing is installed until you press Update.",
+                 vec![("icon", json!("software-update-available-symbolic"))]),
+        ], "", vec![act("check", Some(if self.busy { "Checking…" } else { "Check now" }), None, None, None, !self.busy),
+                    act("updall", Some("Update everything"), None, Some("primary"), None, !items.is_empty() && !self.busy)])];
+        let row = |u: &U::Upd| {
+            let sub = match u.kind.as_str() {
+                "other" => format!("{} → {} · from {}, pacman would use {}", u.old, u.new, u.repo, u.first),
+                "flatpak" => format!("{}{}", if u.new.is_empty() { "New version".to_string() } else { format!("→ {}", u.new) }, format!(" · {}", u.repo)),
+                _ => format!("{} → {} · {}", u.old, u.new, u.repo) };
+            let acts_ = if u.kind == "repo" { vec![] } else { vec![actl(&format!("one:{}", u.name), "Update")] };
+            info(&format!("u:{}", u.name), &u.name, &sub, vec![("actions", acts(acts_)), ("mono", json!(false))])
+        };
+        let other: Vec<&U::Upd> = items.iter().filter(|u| u.kind == "other").collect();
+        if !other.is_empty() {
+            out.push(sec("Newer in another repo", other.iter().map(|u| row(u)).collect(),
+                "pacman skips these because an earlier repo also has the package. Each one installs from the repo named, and Update everything includes them.", vec![]));
+        }
+        let repo: Vec<&U::Upd> = items.iter().filter(|u| u.kind == "repo").collect();
+        if !repo.is_empty() { out.push(sec("Repositories", repo.iter().map(|u| row(u)).collect(), "", vec![])); }
+        let aur: Vec<&U::Upd> = items.iter().filter(|u| u.kind == "aur").collect();
+        if !aur.is_empty() { out.push(sec("AUR", aur.iter().map(|u| row(u)).collect(), "", vec![])); }
+        let fl: Vec<&U::Upd> = items.iter().filter(|u| u.kind == "flatpak").collect();
+        if !fl.is_empty() { out.push(sec("Flatpak", fl.iter().map(|u| row(u)).collect(), "", vec![])); }
+        let on = py::truthy(&g("notify", uc.get("notify").cloned().unwrap_or(json!(true))));
+        out.push(sec("Notifications", vec![
+            switch("notify", "Tell me about new updates", on, "A notification, and an entry in the tray menu. Needs the background service or the tray icon to be on.", true),
+            spin("hours", "Check every", py::float(&g("hours", uc.get("hours").cloned().unwrap_or(json!(6)))), 1.0, 168.0, 1.0, 0, "", on, Some("h")),
+            switch("aur", "Include the AUR", py::truthy(&g("aur", uc.get("aur").cloned().unwrap_or(json!(true)))),
+                   &match U::aur_helper() { Some(h) => format!("Uses {} to look for newer AUR builds", h), None => "No AUR helper (paru or yay) is installed".into() }, U::aur_helper().is_some()),
+            switch("flatpak", "Include Flatpak", py::truthy(&g("flatpak", uc.get("flatpak").cloned().unwrap_or(json!(true)))),
+                   if crate::sys::which("flatpak").is_some() { "" } else { "Flatpak isn't installed" }, crate::sys::which("flatpak").is_some()),
+        ], "Applies on Save.", vec![actp("save", "Save")]));
+        out
+    }
+    fn act(&mut self, cx: &mut Cx, rid: &str, _value: &Value) -> Option<Value> {
+        use crate::updates as U;
+        Some(match h(rid).as_str() {
+            "check" => {
+                if self.busy { return Some(quiet()); }
+                self.busy = true;
+                cx.bg("updates", || U::run_check(false), |p, cx, items| {
+                    p.as_any().downcast_mut::<Updates>().unwrap().busy = false;
+                    cx.toast(if items.is_empty() { "Everything is up to date".to_string() } else { format!("{} update{} available", items.len(), if items.len() == 1 { "" } else { "s" }) });
+                    cx.dirty("updates");
+                });
+                ok()
+            }
+            "updall" | "one" => {
+                let items = U::load().map(|x| x.1).unwrap_or_default();
+                let only = if h(rid) == "one" { Some(arg(rid).to_string()) } else { None };
+                if h(rid) == "updall" && !items.iter().any(|u| u.kind == "other") && items.is_empty() { return Some(quiet()); }
+                toast(term_msg(U::apply(&items, only.as_deref()), "Updating"))
+            }
+            "save" => {
+                let mut c = C::load_config();
+                let old = c.get("updates").cloned().unwrap_or(Value::Null);
+                let g = |k: &str, dflt: Value| v(&self.d, k, old.get(k).cloned().unwrap_or(dflt));
+                c.insert("updates".into(), json!({"notify": py::truthy(&g("notify", json!(true))), "hours": py::int(&g("hours", json!(6))),
+                    "aur": py::truthy(&g("aur", json!(true))), "flatpak": py::truthy(&g("flatpak", json!(true)))}));
+                let _ = C::save_config(&c);
+                self.d.clear();
+                toast("Saved")
+            }
+            _ => return None,
+        })
+    }
+}
