@@ -654,6 +654,10 @@ impl Page for Updates {
                  vec![("icon", json!("software-update-available-symbolic"))]),
         ], "", vec![act("check", Some(if self.busy { "Checking…" } else { "Check now" }), None, None, None, !self.busy),
                     act("updall", Some("Update everything"), None, Some("primary"), None, !items.is_empty() && !self.busy)])];
+        let err = U::last_error();
+        if !err.is_empty() && !self.busy {
+            out.push(sec0("", vec![note("uerr", "Couldn't refresh the package databases", &format!("{}. The list below may be out of date; Omarchy's own update can still show more.", err), true, None)]));
+        }
         let row = |u: &U::Upd| {
             let sub = match u.kind.as_str() {
                 "other" => format!("{} → {} · from {}, pacman would use {}", u.old, u.new, u.repo, u.first),

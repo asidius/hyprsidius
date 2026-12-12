@@ -74,22 +74,40 @@ pub fn available() -> bool { sys::which("pacman").is_some() }
 
 fn temp_db() -> PathBuf { paths::runtime().join("hyprsidius-updates-db") }
 
+/// Run pacman the way Omarchy allows (its wrapper refuses direct use without this variable).
+fn pacman(args: &[&str], fake: bool) -> Option<(bool, String, String)> {
+    let mut argv: Vec<&str> = vec![];
+    if fake && sys::which("fakeroot").is_some() { argv.extend(["fakeroot", "--"]); }
+    argv.push("pacman");
+    argv.extend(args);
+    let o = std::process::Command::new(argv[0]).args(&argv[1..]).env("OMARCHY_ALLOW_DIRECT_PACMAN", "1").env("LC_ALL", "C")
+        .stdin(std::process::Stdio::null()).output().ok()?;
+    Some((o.status.success(), String::from_utf8_lossy(&o.stdout).into_owned(), String::from_utf8_lossy(&o.stderr).into_owned()))
+}
+
 /// Refresh a private copy of the sync databases (like checkupdates), so nothing needs root and the real ones are untouched.
-fn refresh_db() -> Option<PathBuf> {
+/// Returns the folder and, if the refresh failed, why.
+fn refresh_db() -> (Option<PathBuf>, Option<String>) {
     let db = temp_db();
-    std::fs::create_dir_all(db.join("sync")).ok()?;
+    if std::fs::create_dir_all(db.join("sync")).is_err() { return (None, Some("Couldn't make a temporary folder".into())); }
     let local = db.join("local");
     if !local.exists() { let _ = std::os::unix::fs::symlink("/var/lib/pacman/local", &local); }
+    let _ = std::fs::remove_file(db.join("db.lck"));
     if let Ok(rd) = std::fs::read_dir("/var/lib/pacman/sync") {
         for e in rd.flatten() { let _ = std::fs::copy(e.path(), db.join("sync").join(e.file_name())); }
     }
     let d = db.to_string_lossy().into_owned();
-    let mut argv: Vec<&str> = vec![];
-    if sys::which("fakeroot").is_some() { argv.extend(["fakeroot", "--"]); }
-    argv.extend(["pacman", "-Sy", "--dbpath", &d, "--logfile", "/dev/null", "--noconfirm"]);
-    // a failed refresh still leaves the last databases to compare against
-    let _ = sys::run_ok(&argv);
-    Some(db)
+    let args = ["-Sy", "--dbpath", d.as_str(), "--logfile", "/dev/null", "--noconfirm"];
+    let mut last = String::new();
+    for fake in [true, false] {
+        if fake && sys::which("fakeroot").is_none() { continue; }
+        match pacman(&args, fake) {
+            Some((true, _, _)) => return (Some(db), None),
+            Some((_, o, e)) => { last = format!("{}{}", e, o).lines().map(|l| l.trim()).filter(|l| !l.is_empty()).last().unwrap_or("pacman -Sy failed").to_string(); }
+            None => last = "pacman didn't run".into(),
+        }
+    }
+    (Some(db), Some(last))
 }
 
 fn ignored() -> HashSet<String> {
@@ -133,15 +151,18 @@ pub fn parse_aur(out: &str) -> Vec<(String, String, String)> {
     }).collect()
 }
 
-pub fn check(cfg: &config::Cfg) -> Vec<Upd> {
+pub fn check(cfg: &config::Cfg) -> (Vec<Upd>, Option<String>) {
     let uc = cfg.get("updates").cloned().unwrap_or(Value::Null);
     let flag = |k: &str| uc.get(k).map(py::truthy).unwrap_or(true);
     let mut items: Vec<Upd> = vec![];
+    let mut err: Option<String> = None;
     if available() {
-        let db = refresh_db();
+        let (db, e) = refresh_db();
+        err = e;
         let d = db.as_ref().map(|p| p.to_string_lossy().into_owned());
-        let sl = match &d { Some(d) => sys::run_out(&["pacman", "--dbpath", d, "-Sl"]), None => sys::run_out(&["pacman", "-Sl"]) }.unwrap_or_default();
-        let q = sys::run_out(&["pacman", "-Q"]).unwrap_or_default();
+        let sl = match &d { Some(d) => pacman(&["--dbpath", d, "-Sl"], false), None => pacman(&["-Sl"], false) }.map(|x| x.1).unwrap_or_default();
+        let q = pacman(&["-Q"], false).map(|x| x.1).unwrap_or_default();
+        if sl.trim().is_empty() && err.is_none() { err = Some("pacman -Sl returned nothing".into()); }
         items = compare(&parse_sl(&sl), &parse_q(&q), &ignored());
     }
     if flag("aur") {
@@ -163,16 +184,16 @@ pub fn check(cfg: &config::Cfg) -> Vec<Upd> {
             }
         }
     }
-    items
+    (items, err)
 }
 
 // ---------------------------------------------------------------- cache and notification
 pub fn now() -> u64 { std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0) }
 
-pub fn save(items: &[Upd], notified: Option<String>) {
+pub fn save(items: &[Upd], notified: Option<String>, err: Option<String>) {
     let prev = load_raw();
     let notified = notified.or_else(|| prev.get("notified").map(py::s)).unwrap_or_default();
-    let v = json!({"time": now(), "items": items.iter().map(Upd::to_json).collect::<Vec<_>>(), "notified": notified});
+    let v = json!({"time": now(), "items": items.iter().map(Upd::to_json).collect::<Vec<_>>(), "notified": notified, "error": err.unwrap_or_default()});
     let f = cache_file();
     if let Some(p) = f.parent() { let _ = std::fs::create_dir_all(p); }
     let _ = std::fs::write(f, serde_json::to_string(&v).unwrap_or_default());
@@ -185,6 +206,7 @@ pub fn load() -> Option<(u64, Vec<Upd>)> {
     let t = v.get("time")?.as_u64()?;
     Some((t, v.get("items")?.as_array()?.iter().map(Upd::from_json).collect()))
 }
+pub fn last_error() -> String { load_raw().get("error").map(py::s).unwrap_or_default() }
 pub fn pending_count() -> usize { load().map(|x| x.1.len()).unwrap_or(0) }
 
 pub fn ago(t: u64) -> String {
@@ -212,11 +234,11 @@ pub fn summary(items: &[Upd]) -> (String, String) {
 /// Check, store, and notify once per new set of updates. Returns the items.
 pub fn run_check(notify: bool) -> Vec<Upd> {
     let cfg = config::load_config();
-    let items = check(&cfg);
+    let (items, err) = check(&cfg);
     let sig = if items.is_empty() { String::new() } else { signature(&items) };
     let seen = load_raw().get("notified").map(py::s).unwrap_or_default();
     let fire = notify && !items.is_empty() && sig != seen;
-    save(&items, Some(if items.is_empty() { String::new() } else if fire { sig } else { seen }));
+    save(&items, Some(if items.is_empty() { String::new() } else if fire { sig } else { seen }), err);
     if fire {
         let (t, b) = summary(&items);
         std::thread::spawn(move || announce(&t, &b));
