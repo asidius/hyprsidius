@@ -85,29 +85,35 @@ fn pacman(args: &[&str], fake: bool) -> Option<(bool, String, String)> {
     Some((o.status.success(), String::from_utf8_lossy(&o.stdout).into_owned(), String::from_utf8_lossy(&o.stderr).into_owned()))
 }
 
-/// Refresh a private copy of the sync databases (like checkupdates), so nothing needs root and the real ones are untouched.
-/// Returns the folder and, if the refresh failed, why.
+/// Download every repo's database into a private folder (no root, no fakeroot): the first mirror that answers wins.
+/// Only package versions are read from these copies; installing still goes through the real pacman.
+/// Returns the folder and, if some repo couldn't be fetched, why.
 fn refresh_db() -> (Option<PathBuf>, Option<String>) {
     let db = temp_db();
     if std::fs::create_dir_all(db.join("sync")).is_err() { return (None, Some("Couldn't make a temporary folder".into())); }
     let local = db.join("local");
     if !local.exists() { let _ = std::os::unix::fs::symlink("/var/lib/pacman/local", &local); }
-    let _ = std::fs::remove_file(db.join("db.lck"));
-    if let Ok(rd) = std::fs::read_dir("/var/lib/pacman/sync") {
-        for e in rd.flatten() { let _ = std::fs::copy(e.path(), db.join("sync").join(e.file_name())); }
-    }
-    let d = db.to_string_lossy().into_owned();
-    let args = ["-Sy", "--dbpath", d.as_str(), "--logfile", "/dev/null", "--noconfirm"];
-    let mut last = String::new();
-    for fake in [true, false] {
-        if fake && sys::which("fakeroot").is_none() { continue; }
-        match pacman(&args, fake) {
-            Some((true, _, _)) => return (Some(db), None),
-            Some((_, o, e)) => { last = format!("{}{}", e, o).lines().map(|l| l.trim()).filter(|l| !l.is_empty()).last().unwrap_or("pacman -Sy failed").to_string(); }
-            None => last = "pacman didn't run".into(),
+    let repos: Vec<String> = sys::run_out(&["pacman-conf", "--repo-list"]).unwrap_or_default().lines().map(|l| l.trim().to_string()).filter(|l| !l.is_empty()).collect();
+    if repos.is_empty() { return (Some(db), Some("pacman-conf lists no repositories".into())); }
+    let mut bad: Vec<String> = vec![];
+    for r in &repos {
+        let file = db.join("sync").join(format!("{}.db", r));
+        let servers: Vec<String> = sys::run_out(&["pacman-conf", "-r", r, "Server"]).unwrap_or_default().lines().map(|l| l.trim().to_string()).filter(|l| !l.is_empty()).collect();
+        let mut ok = false;
+        for sv in servers.iter().take(4) {
+            let url = format!("{}/{}.db", sv.trim_end_matches('/'), r);
+            let tmp = db.join("sync").join(format!("{}.db.part", r));
+            let _ = std::fs::remove_file(&tmp);
+            if sys::run_ok(&["curl", "-fsSL", "--connect-timeout", "8", "--max-time", "90", "-o", &tmp.to_string_lossy(), &url]) && std::fs::metadata(&tmp).map(|m| m.len() > 0).unwrap_or(false) {
+                ok = std::fs::rename(&tmp, &file).is_ok();
+                if ok { break; }
+            }
+            let _ = std::fs::remove_file(&tmp);
         }
+        if !ok { bad.push(r.clone()); }
     }
-    (Some(db), Some(last))
+    let err = if bad.is_empty() { None } else { Some(format!("Couldn't download the database for {}", bad.join(", "))) };
+    (Some(db), err)
 }
 
 fn ignored() -> HashSet<String> {
