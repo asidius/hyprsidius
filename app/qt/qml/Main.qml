@@ -16,17 +16,17 @@ ApplicationWindow {
     QtObject {
         id: t
         readonly property real glass: hs.glass
-        readonly property color bg: "#010708"
+        readonly property color bg: "#010405"
         readonly property color panel: Qt.rgba(0.012, 0.047, 0.051, Math.min(1, glass + 0.25))
         readonly property color raised: Qt.rgba(0.024, 0.071, 0.078, Math.min(1, glass + 0.35))
-        readonly property color raised2: "#0b191b"
-        readonly property color field: "#020b0c"
-        readonly property color hover: "#12272a"
-        readonly property color line: "#1f8fe0e4"
-        readonly property color line2: "#108fe0e4"
-        readonly property color text: "#e6f5f5"
-        readonly property color dim: "#7f999c"
-        readonly property color faint: "#4f6c6f"
+        readonly property color raised2: "#0f1617"
+        readonly property color field: "#020607"
+        readonly property color hover: "#192426"
+        readonly property color line: "#1ad2e6e8"
+        readonly property color line2: "#0ed2e6e8"
+        readonly property color text: "#e4ebeb"
+        readonly property color dim: "#829194"
+        readonly property color faint: "#5a6a6c"
         readonly property color accent: hs.theme.accent
         readonly property color accentText: hs.theme.accentText
         readonly property color danger: "#ff7d88"
@@ -151,7 +151,7 @@ ApplicationWindow {
         z: 20
         anchors.top: parent.top; anchors.right: parent.right; anchors.margins: 16
         width: 420; height: dcol.implicitHeight + 20; radius: 12
-        color: "#f0010506"; border.color: t.accent
+        color: "#f2010405"; border.color: t.accent
         property int fps: 0
         property string mem: ""
         Timer { running: diag.visible; repeat: true; interval: 1000; triggeredOnStart: true
@@ -809,7 +809,7 @@ ApplicationWindow {
                     Rectangle {
                         Layout.fillWidth: true; Layout.leftMargin: 30
                         implicitHeight: pv.implicitHeight + 16; radius: 8
-                        color: "#010809"; border.width: 1; border.color: ri.row.value ? Qt.alpha(t.accent, 0.35) : t.line2
+                        color: "#010405"; border.width: 1; border.color: ri.row.value ? Qt.alpha(t.accent, 0.35) : t.line2
                         Text { id: pv; x: 10; y: 8; width: parent.width - 20; text: ri.row.preview || ""
                                textFormat: Text.RichText; color: t.text; font.family: t.mono; font.pixelSize: 12
                                clip: true }
