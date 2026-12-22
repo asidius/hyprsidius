@@ -23,21 +23,21 @@ export struct AskData { page: string, id: string, title: string, body: string, o
 
 export global T {
     in-out property <float> glass: 1.0;
-    in-out property <color> accent: #7aa2f7;
-    in-out property <color> accent-text: #0d0e12;
-    out property <color> bg: #0a0b0e;
-    out property <color> panel: Colors.rgb(17, 18, 23, min(1.0, glass + 0.25));
-    out property <color> raised: Colors.rgb(22, 24, 30, min(1.0, glass + 0.35));
-    out property <color> raised2: #1c1e26;
-    out property <color> field: #121319;
-    out property <color> hover: #22252e;
-    out property <color> line: #ffffff1f;
-    out property <color> line2: #ffffff0f;
-    out property <color> text: #eceef3;
-    out property <color> dim: #8d909c;
-    out property <color> faint: #5a5d69;
-    out property <color> danger: #ff6b81;
-    out property <color> warn: #f0b45a;
+    in-out property <color> accent: #7ce8ea;
+    in-out property <color> accent-text: #010b0c;
+    out property <color> bg: #010708;
+    out property <color> panel: Colors.rgb(3, 12, 13, min(1.0, glass + 0.25));
+    out property <color> raised: Colors.rgb(6, 18, 20, min(1.0, glass + 0.35));
+    out property <color> raised2: #0b191b;
+    out property <color> field: #020b0c;
+    out property <color> hover: #12272a;
+    out property <color> line: #8fe0e41f;
+    out property <color> line2: #8fe0e410;
+    out property <color> text: #e6f5f5;
+    out property <color> dim: #7f999c;
+    out property <color> faint: #4f6c6f;
+    out property <color> danger: #ff7d88;
+    out property <color> warn: #efc27a;
     in-out property <string> ui: "sans-serif";
     in-out property <string> mono: "monospace";
     in-out property <image> go-next;
@@ -111,12 +111,12 @@ component Btn inherits Rectangle {
     height: small ? 30px : 36px;
     border-radius: small ? 8px : 10px;
     opacity: enabled ? 1 : 0.4;
-    background: primary ? (ta.pressed ? T.accent.darker(0.1) : ta.has-hover ? T.accent.brighter(0.1) : T.accent)
+    background: primary ? T.accent.mix(T.bg, ta.pressed ? 0.18 : ta.has-hover ? 0.34 : 0.24)
               : danger ? T.danger.transparentize(ta.has-hover ? 0.74 : 0.86) : (ta.has-hover ? T.hover : T.raised2);
     border-width: 1px;
-    border-color: primary ? T.accent.brighter(0.25) : danger ? T.danger.transparentize(0.6) : T.line;
+    border-color: primary ? T.accent.transparentize(0.5) : danger ? T.danger.transparentize(0.6) : T.line;
     animate background { duration: 120ms; }
-    bl := Text { text: root.text; font-size: root.small ? 12px : 13px; font-weight: 700; color: root.primary ? T.accent-text : root.danger ? T.danger : T.text;
+    bl := Text { text: root.text; font-size: root.small ? 12px : 13px; font-weight: 700; color: root.primary ? T.accent : root.danger ? T.danger : T.text;
                  horizontal-alignment: center; vertical-alignment: center; }
     ta := TouchArea { enabled: root.enabled; mouse-cursor: pointer; clicked => { root.clicked(); } }
 }
@@ -160,13 +160,13 @@ component Toggle inherits Rectangle {
     in property <bool> enabled: true;
     callback toggled(bool);
     width: 46px; height: 26px; border-radius: 13px;
-    background: checked ? T.accent : T.raised2; border-width: 1px; border-color: checked ? T.accent.brighter(0.2) : T.line;
+    background: checked ? T.accent.mix(T.bg, 0.3) : T.raised2; border-width: 1px; border-color: checked ? T.accent.transparentize(0.45) : T.line;
     opacity: enabled ? 1 : 0.45;
     animate background { duration: 160ms; }
     Rectangle {
         width: 20px; height: 20px; border-radius: 10px; y: 3px;
         x: root.checked ? parent.width - self.width - 3px : 3px;
-        background: root.checked ? T.accent-text : T.dim;
+        background: root.checked ? T.accent : T.dim;
         animate x { duration: 180ms; easing: ease-out-back; }
     }
     TouchArea { enabled: root.enabled; mouse-cursor: pointer; clicked => { root.toggled(!root.checked); } }
@@ -493,7 +493,7 @@ component RowItem inherits Rectangle {
             HorizontalLayout {
                 padding-left: 30px;
                 Rectangle {
-                    border-radius: 8px; background: #0b0c10; border-width: 1px; border-color: root.rd.vbool ? T.accent.transparentize(0.65) : T.line2; clip: true;
+                    border-radius: 8px; background: #010809; border-width: 1px; border-color: root.rd.vbool ? T.accent.transparentize(0.65) : T.line2; clip: true;
                     HorizontalLayout { padding: 8px; padding-left: 10px;
                         if root.rd.lines.length > 0: SpanLines { lines: root.rd.lines; }
                         if root.rd.lines.length == 0: Text { text: root.rd.vtext; color: T.dim; font-family: T.mono; font-size: 12px; } }
@@ -659,7 +659,7 @@ export component MainWindow inherits Window {
     title: "Hyprsidius · " + os-label;
     preferred-width: 1180px; preferred-height: 800px;
     min-width: 880px; min-height: 560px;
-    background: Colors.rgb(10, 11, 14, T.glass);
+    background: Colors.rgb(1, 7, 8, T.glass);
     default-font-family: T.ui;
     default-font-size: 14px;
     icon: T.logo;
@@ -703,7 +703,7 @@ export component MainWindow inherits Window {
 
     // backdrop: an accent glow
     Rectangle {
-        background: @radial-gradient(circle, T.accent.transparentize(0.87) 0%, T.accent.transparentize(0.96) 45%, transparent 100%);
+        background: @radial-gradient(circle, T.accent.transparentize(0.92) 0%, T.accent.transparentize(0.98) 45%, transparent 100%);
         x: root.width * 0.72 - self.width / 2; y: -40px - self.height / 2;
         width: max(root.width, root.height) * 1.24; height: self.width;
     }
@@ -727,7 +727,7 @@ export component MainWindow inherits Window {
                         spacing: 11px; padding-left: 6px; padding-top: 6px; padding-bottom: 2px;
                         Rectangle {
                             width: 34px; height: 34px; border-radius: 10px;
-                            background: @linear-gradient(180deg, T.accent.brighter(0.25) 0%, T.accent.darker(0.35) 100%);
+                            background: @linear-gradient(180deg, #0a1c1f 0%, #020b0c 100%); border-width: 1px; border-color: T.accent.transparentize(0.65);
                             Image { source: T.logo; width: 22px; height: 22px; }
                         }
                         VerticalLayout {
@@ -906,7 +906,7 @@ export component MainWindow inherits Window {
 
     // ---- diagnostics (Ctrl+Shift+D)
     if root.diag: Rectangle {
-        x: root.width - 436px; y: 16px; width: 420px; height: dl.preferred-height + 20px; border-radius: 12px; background: #000000e6; border-width: 1px; border-color: T.accent;
+        x: root.width - 436px; y: 16px; width: 420px; height: dl.preferred-height + 20px; border-radius: 12px; background: #010506f0; border-width: 1px; border-color: T.accent;
         dl := Text { x: 12px; y: 10px; width: parent.width - 24px; text: root.diag-text; color: T.text; font-family: T.mono; font-size: 11px; wrap: char-wrap; }
     }
 

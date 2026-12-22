@@ -3,9 +3,9 @@
 import re
 from pathlib import Path
 
-DEFAULT = {"bg": "#0d0e12", "panel": "#121318", "raised": "#181a21", "hover": "#20232c", "line": "#14ffffff",
-           "text": "#e9e9ef", "dim": "#8a8c98", "faint": "#5c5e69", "accent": "#7aa2f7", "accentText": "#0d0e12",
-           "danger": "#f7768e", "good": "#9ece6a", "warn": "#e0af68"}
+DEFAULT = {"bg": "#010b0c", "panel": "#030c0d", "raised": "#071315", "hover": "#12272a", "line": "#168fe0e4",
+           "text": "#e6f5f5", "dim": "#7f999c", "faint": "#4f6c6f", "accent": "#7ce8ea", "accentText": "#010b0c",
+           "danger": "#ff7d88", "good": "#8ed9a0", "warn": "#efc27a"}
 
 
 def _hex(v):
@@ -40,5 +40,5 @@ def colours():
         _h, sat, val = colorsys.rgb_to_hsv(r, g, b)
         if sat > 0.25 and val > 0.45:
             t["accent"] = acc
-            t["accentText"] = "#0d0e12" if _lum(acc) > 0.45 else "#ffffff"
+            t["accentText"] = "#010b0c" if _lum(acc) > 0.45 else "#ffffff"
     return t

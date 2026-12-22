@@ -2,7 +2,7 @@
 
 /// (accent, text on accent)
 pub fn colours() -> (String, String) {
-    let def = ("#7aa2f7".to_string(), "#0d0e12".to_string());
+    let def = ("#7ce8ea".to_string(), "#010b0c".to_string());
     let f = crate::paths::home().join(".config/omarchy/current/theme/colors.toml");
     let Ok(t) = std::fs::read_to_string(f) else { return def };
     let re = regex::Regex::new(r#"(?m)^\s*accent\s*=\s*"([^"]+)""#).unwrap();
@@ -15,7 +15,7 @@ pub fn colours() -> (String, String) {
     let sat = if mx == 0.0 { 0.0 } else { (mx - mn) / mx };
     if sat > 0.25 && mx > 0.45 {
         let lum = 0.2126 * r + 0.7152 * g + 0.0722 * b;
-        return (format!("#{}", h), if lum > 0.45 { "#0d0e12".into() } else { "#ffffff".into() });
+        return (format!("#{}", h), if lum > 0.45 { "#010b0c".into() } else { "#ffffff".into() });
     }
     def
 }

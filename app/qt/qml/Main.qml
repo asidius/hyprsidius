@@ -10,27 +10,27 @@ ApplicationWindow {
     minimumWidth: 880; minimumHeight: 560
     visible: true
     title: "Hyprsidius · " + hs.osLabel
-    color: Qt.rgba(0.039, 0.043, 0.055, hs.glass)
+    color: Qt.rgba(0.004, 0.027, 0.031, hs.glass)
 
     // ================================================================ design tokens
     QtObject {
         id: t
         readonly property real glass: hs.glass
-        readonly property color bg: "#0a0b0e"
-        readonly property color panel: Qt.rgba(0.067, 0.071, 0.09, Math.min(1, glass + 0.25))
-        readonly property color raised: Qt.rgba(0.086, 0.094, 0.118, Math.min(1, glass + 0.35))
-        readonly property color raised2: "#1c1e26"
-        readonly property color field: "#121319"
-        readonly property color hover: "#22252e"
-        readonly property color line: "#1fffffff"
-        readonly property color line2: "#0fffffff"
-        readonly property color text: "#eceef3"
-        readonly property color dim: "#8d909c"
-        readonly property color faint: "#5a5d69"
+        readonly property color bg: "#010708"
+        readonly property color panel: Qt.rgba(0.012, 0.047, 0.051, Math.min(1, glass + 0.25))
+        readonly property color raised: Qt.rgba(0.024, 0.071, 0.078, Math.min(1, glass + 0.35))
+        readonly property color raised2: "#0b191b"
+        readonly property color field: "#020b0c"
+        readonly property color hover: "#12272a"
+        readonly property color line: "#1f8fe0e4"
+        readonly property color line2: "#108fe0e4"
+        readonly property color text: "#e6f5f5"
+        readonly property color dim: "#7f999c"
+        readonly property color faint: "#4f6c6f"
         readonly property color accent: hs.theme.accent
         readonly property color accentText: hs.theme.accentText
-        readonly property color danger: "#ff6b81"
-        readonly property color warn: "#f0b45a"
+        readonly property color danger: "#ff7d88"
+        readonly property color warn: "#efc27a"
         readonly property string ui: hs.uiFont
         readonly property string mono: hs.monoFont
     }
@@ -151,7 +151,7 @@ ApplicationWindow {
         z: 20
         anchors.top: parent.top; anchors.right: parent.right; anchors.margins: 16
         width: 420; height: dcol.implicitHeight + 20; radius: 12
-        color: "#e6000000"; border.color: t.accent
+        color: "#f0010506"; border.color: t.accent
         property int fps: 0
         property string mem: ""
         Timer { running: diag.visible; repeat: true; interval: 1000; triggeredOnStart: true
@@ -809,7 +809,7 @@ ApplicationWindow {
                     Rectangle {
                         Layout.fillWidth: true; Layout.leftMargin: 30
                         implicitHeight: pv.implicitHeight + 16; radius: 8
-                        color: "#0b0c10"; border.width: 1; border.color: ri.row.value ? Qt.alpha(t.accent, 0.35) : t.line2
+                        color: "#010809"; border.width: 1; border.color: ri.row.value ? Qt.alpha(t.accent, 0.35) : t.line2
                         Text { id: pv; x: 10; y: 8; width: parent.width - 20; text: ri.row.preview || ""
                                textFormat: Text.RichText; color: t.text; font.family: t.mono; font.pixelSize: 12
                                clip: true }
