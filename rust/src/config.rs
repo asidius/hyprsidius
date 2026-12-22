@@ -120,6 +120,9 @@ fn timestamp() -> String {
 }
 
 /// Copy the settings file into backups/. Never fails the caller.
+/// Tag for a settings file that can't be read. Each different one is kept, since saving replaces it with defaults.
+const UNREADABLE: &str = "unreadable";
+
 pub fn backup_config(tag: &str, once: bool) -> Option<std::path::PathBuf> {
     let src = paths::config_file();
     if !src.exists() {
@@ -137,7 +140,20 @@ pub fn backup_config(tag: &str, once: bool) -> Option<std::path::PathBuf> {
     }) {
         return None;
     }
-    let dst = dir.join(format!("sizes-{}-{}.json", tag, timestamp()));
+    // Same broken file as last time: already kept.
+    if tag == UNREADABLE {
+        let now = fs::read(&src).ok();
+        if list(&dir).iter().any(|p| p.file_name().map(|n| n.to_string_lossy().starts_with(&prefix)).unwrap_or(false) && fs::read(p).ok() == now) {
+            return None;
+        }
+    }
+    let stamp = timestamp();
+    let mut dst = dir.join(format!("sizes-{}-{}.json", tag, stamp));
+    let mut n = 2;
+    while dst.exists() { // two in the same second
+        dst = dir.join(format!("sizes-{}-{}-{}.json", tag, stamp, n));
+        n += 1;
+    }
     fs::copy(&src, &dst).ok()?;
     let mut old: Vec<_> = list(&dir).into_iter().filter(|p| {
         let n = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
@@ -183,10 +199,10 @@ pub fn load_config() -> Cfg {
     let mut cfg: Cfg = match fs::read_to_string(paths::config_file()) {
         Ok(text) => match serde_json::from_str::<Value>(&text) {
             Ok(Value::Object(m)) => m,
-            _ => { backup_config("unreadable", true); Map::new() }
+            _ => { backup_config(UNREADABLE, false); Map::new() }
         },
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Map::new(),
-        Err(_) => { backup_config("unreadable", true); Map::new() }
+        Err(_) => { backup_config(UNREADABLE, false); Map::new() }
     };
     let ver = disk_version(&cfg);
     if ver < CONFIG_VERSION {
@@ -231,7 +247,8 @@ pub fn write_json(path: &Path, data: &Value) -> std::io::Result<()> {
     if let Some(p) = path.parent() {
         fs::create_dir_all(p)?;
     }
-    let tmp = path.with_extension("tmp");
+    // The service and the window can save at the same moment, so each has its own temporary file.
+    let tmp = path.with_extension(format!("{}.tmp", std::process::id()));
     fs::write(&tmp, serde_json::to_string_pretty(data).unwrap_or_default())?;
     fs::rename(tmp, path)
 }
@@ -274,3 +291,24 @@ pub fn gs(m: &Value, k: &str) -> String {
 }
 pub fn gb(m: &Value, k: &str) -> bool { m.get(k).map(py::truthy).unwrap_or(false) }
 pub fn gb_or(m: &Value, k: &str, d: bool) -> bool { m.get(k).map(py::truthy).unwrap_or(d) }
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn broken_settings_are_kept() {
+        let home = std::env::temp_dir().join(format!("hyprsidius-cfg-{}", std::process::id()));
+        std::env::set_var("HOME", &home);
+        std::env::set_var("XDG_CONFIG_HOME", home.join(".config"));
+        let f = super::paths::config_file();
+        std::fs::create_dir_all(f.parent().unwrap()).unwrap();
+        for text in ["{broken one", "{broken two"] {
+            std::fs::write(&f, text).unwrap();
+            super::load_config();
+            super::load_config();
+        }
+        let mut kept: Vec<String> = std::fs::read_dir(super::paths::backup_dir()).unwrap().flatten().map(|e| std::fs::read_to_string(e.path()).unwrap()).collect();
+        kept.sort();
+        assert_eq!(kept, ["{broken one", "{broken two"]);
+        let _ = std::fs::remove_dir_all(&home);
+    }
+}

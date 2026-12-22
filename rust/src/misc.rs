@@ -329,11 +329,12 @@ pub fn latest_commit() -> Option<String> {
     fetch(&format!("https://api.github.com/repos/{}/commits/main", REPO), "application/vnd.github.sha", 6)
 }
 
+/// From the bin branch, which only changes once the new version is built and ready to download.
 pub fn latest_version() -> Option<String> {
-    fetch(&format!("https://api.github.com/repos/{}/contents/VERSION?ref=main", REPO), "application/vnd.github.raw", 6)
+    fetch(&format!("https://api.github.com/repos/{}/contents/VERSION?ref=bin", REPO), "application/vnd.github.raw", 6)
         .or_else(|| {
             let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
-            fetch(&format!("https://raw.githubusercontent.com/{}/main/VERSION?t={}", REPO, t), "text/plain", 6)
+            fetch(&format!("https://raw.githubusercontent.com/{}/bin/VERSION?t={}", REPO, t), "text/plain", 6)
         })
 }
 
@@ -343,14 +344,14 @@ pub fn update_available() -> Option<String> {
 
 /// Download the newest version and install it without a terminal. (ok, message); ok None: packages are needed.
 pub fn update_in_place() -> (Option<bool>, String) {
-    let tmp = std::env::temp_dir().join(format!("hyprsidius-update-{}", std::process::id()));
+    let tmp = paths::home().join(format!(".cache/hyprsidius/update-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&tmp);
     if std::fs::create_dir_all(&tmp).is_err() { return (Some(false), "Couldn't make a temporary folder".into()); }
     let r = (|| -> Result<(Option<bool>, String), String> {
         let rf = latest_commit().unwrap_or_else(|| "refs/heads/main".into());
         let url = format!("https://github.com/{}/archive/{}.tar.gz", REPO, rf);
         let tgz = tmp.join("src.tar.gz");
-        if !sys::run_ok(&["curl", "-fsSL", "--max-time", "60", "-o", &tgz.to_string_lossy(), &url]) { return Err("Download failed".into()); }
+        if !sys::run_ok(&["curl", "-fsSL", "--connect-timeout", "15", "--max-time", "900", "-o", &tgz.to_string_lossy(), &url]) { return Err("Download failed".into()); }
         if !sys::run_ok(&["tar", "-xzf", &tgz.to_string_lossy(), "-C", &tmp.to_string_lossy()]) { return Err("Couldn't unpack the download".into()); }
         let src = std::fs::read_dir(&tmp).map_err(|e| e.to_string())?.flatten().map(|e| e.path())
             .find(|p| p.is_dir() && p.file_name().unwrap().to_string_lossy().starts_with("hyprsidius-")).ok_or("Unexpected download")?;

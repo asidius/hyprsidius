@@ -61,7 +61,7 @@ pub fn import_zip(path: &str, os: &str) -> (bool, String) {
             return (false, "The zip has unsafe paths; not used".into());
         }
     }
-    let tmp = std::env::temp_dir().join(format!("hyprsidius-zip-{}", std::process::id()));
+    let tmp = paths::home().join(format!(".cache/hyprsidius/zip-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&tmp);
     if z.extract(&tmp).is_err() {
         let _ = std::fs::remove_dir_all(&tmp);

@@ -284,6 +284,17 @@ fn q(s: &str) -> String { py::shquote(s) }
 
 const PAC: &str = "PAC(){ sudo env OMARCHY_ALLOW_DIRECT_PACMAN=1 pacman \"$@\"; }\n";
 
+/// Bash that installs one repo package. The newer version was found in a private copy of the databases, so pacman's own
+/// may not know it yet and would install the old one again. Refreshing only the databases risks a half-updated system,
+/// so then everything is updated together.
+fn one(u: &Upd) -> String {
+    let t = if u.kind == "other" { format!("{}/{}", q(&u.repo), q(&u.name)) } else { q(&u.name) };
+    format!("have=$(LC_ALL=C OMARCHY_ALLOW_DIRECT_PACMAN=1 pacman -Si {t} 2>/dev/null | sed -n 's/^Version *: *//p' | head -n1)\n\
+             if [ -n \"$have\" ] && [ \"$(vercmp \"$have\" {new})\" -ge 0 ]; then\n  PAC -S {t} || exit 1\n\
+             else\n  echo {name}' {ver} needs the newest package lists, so the whole system is updated with it.'\n  PAC -Syu {t} || exit 1\nfi\n",
+        new = q(&u.new), name = q(&u.name), ver = u.new.replace('\'', ""))
+}
+
 /// Bash that installs the updates (all, or just the named one) in a terminal.
 pub fn script(items: &[Upd], only: Option<&str>) -> String {
     let sel: Vec<&Upd> = items.iter().filter(|u| only.map(|o| o == u.name).unwrap_or(true)).collect();
@@ -299,10 +310,9 @@ pub fn script(items: &[Upd], only: Option<&str>) -> String {
     } else {
         for u in &sel {
             match u.kind.as_str() {
-                "other" => s.push_str(&format!("PAC -S {}/{} || exit 1\n", q(&u.repo), q(&u.name))),
                 "aur" => if let Some(h) = aur_helper() { s.push_str(&format!("{} -S {}\n", h, q(&u.name))); },
                 "flatpak" => s.push_str(&format!("flatpak update -y {}\n", q(&u.name))),
-                _ => s.push_str(&format!("PAC -S {}\n", q(&u.name))),
+                _ => s.push_str(&one(u)),
             }
         }
     }
@@ -342,5 +352,30 @@ mod tests {
         let all = script(&it, None);
         assert!(all.contains("PAC -Syu omarchy/helium-browser || exit 1"), "{}", all);
         assert!(script(&it, Some("helium-browser")).contains("PAC -S omarchy/helium-browser"));
+    }
+    /// Runs the real script against stand-ins for pacman, vercmp and sudo.
+    #[test]
+    fn single_package_with_old_lists() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = std::env::temp_dir().join(format!("hyprsidius-test-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        for (n, body) in [("pacman", "case \"$1\" in -Si) echo \"Repository : x\"; echo \"Version         : $HAVE\";; *) echo \"RUN $*\";; esac"),
+                          ("vercmp", "[ \"$1\" = \"$2\" ] && echo 0 || echo -1"), ("sudo", "exec \"$@\"")] {
+            let f = d.join(n);
+            std::fs::write(&f, format!("#!/bin/sh\n{}\n", body)).unwrap();
+            std::fs::set_permissions(&f, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        let run = |kind: &str, have: &str| {
+            let u = Upd { name: "helium".into(), old: "1-1".into(), new: "2-1".into(), repo: "omarchy".into(), kind: kind.into(), first: "cachyos".into() };
+            let o = std::process::Command::new("bash").arg("-c").arg(format!("set -u\n{}{}", PAC, one(&u))).env("HAVE", have)
+                .env("PATH", format!("{}:{}", d.display(), std::env::var("PATH").unwrap())).output().unwrap();
+            String::from_utf8_lossy(&o.stdout).into_owned() + &String::from_utf8_lossy(&o.stderr)
+        };
+        assert_eq!(run("other", "2-1"), "RUN -S omarchy/helium\n");
+        assert_eq!(run("repo", "2-1"), "RUN -S helium\n");
+        let stale = run("other", "1-1");
+        assert!(stale.ends_with("RUN -Syu omarchy/helium\n") && stale.starts_with("helium 2-1 needs"), "{}", stale);
+        assert!(run("repo", "").ends_with("RUN -Syu helium\n"));
+        let _ = std::fs::remove_dir_all(&d);
     }
 }

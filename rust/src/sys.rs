@@ -35,7 +35,11 @@ pub fn spawn_detached(argv: &[String]) -> bool {
             Ok(())
         });
     }
-    c.spawn().is_ok()
+    match c.spawn() {
+        // Collected when it ends; otherwise every finished command stays behind as a zombie of the service.
+        Ok(mut child) => { std::thread::spawn(move || { let _ = child.wait(); }); true }
+        Err(_) => false,
+    }
 }
 
 extern "C" {
@@ -99,13 +103,18 @@ pub fn notify(title: &str, body: &str) {
 }
 
 // ---------------------------------------------------------------- the service and the tray
+/// A leftover pid file can name a number that another program has since been given, so the name must match too.
+fn is_ours(cmdline: &str, marker: &str) -> bool {
+    (cmdline.contains("hyprsidius") || cmdline.contains("hypr-floatsize")) && cmdline.split('\0').any(|a| a == marker)
+}
+
 pub fn pid_alive(pid_file: &Path, marker: &str) -> Option<i32> {
     let pid: i32 = std::fs::read_to_string(pid_file).ok()?.trim().parse().ok()?;
     if !send_signal(pid, 0) {
         return None;
     }
     let cmd = std::fs::read(format!("/proc/{}/cmdline", pid)).ok()?;
-    if String::from_utf8_lossy(&cmd).contains(marker) { Some(pid) } else { None }
+    if is_ours(&String::from_utf8_lossy(&cmd), marker) { Some(pid) } else { None }
 }
 
 // The service and the tray share one process: each pid file names it while that half is on, and the other
@@ -178,4 +187,25 @@ pub fn set_autostart(on: bool) -> std::io::Result<()> {
 
 pub fn tray_commands(cfg: &Cfg) -> Vec<serde_json::Value> {
     cfg.get("tray_commands").and_then(|v| v.as_array()).cloned().unwrap_or_default()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn only_our_process() {
+        assert!(is_ours("/home/a/.local/bin/hyprsidius\0--daemon\0", "--daemon"));
+        assert!(is_ours("python3\0/home/a/.local/bin/hypr-floatsize\0--tray\0", "--tray"));
+        assert!(!is_ours("/usr/bin/syncthing\0--daemon\0", "--daemon"));
+        assert!(!is_ours("/home/a/.local/bin/hyprsidius\0--page\0updates\0", "--daemon"));
+    }
+    #[test]
+    fn no_zombies() {
+        assert!(spawn_detached(&["true".into()]));
+        std::thread::sleep(std::time::Duration::from_millis(500));
+        let me = std::process::id().to_string();
+        let left = std::fs::read_dir("/proc").unwrap().flatten().filter_map(|e| std::fs::read_to_string(e.path().join("stat")).ok())
+            .filter(|s| s.contains("(true) Z ") && s.split(") ").nth(1).and_then(|r| r.split(' ').nth(1)) == Some(me.as_str())).count();
+        assert_eq!(left, 0);
+    }
 }
