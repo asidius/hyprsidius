@@ -378,6 +378,7 @@ pub fn run(want_service: bool) -> i32 {
         Err(e) => eprintln!("signals: {}", e),
     }
     crate::updates::start_loop();
+    thread::spawn(crate::resume::at_login);
     let mut service: Option<Arc<AtomicBool>> = None;
     let mut tray_h: Option<tray::Tray> = None;
     if want_service {

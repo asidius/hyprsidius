@@ -19,6 +19,7 @@ mod paths;
 mod place;
 mod procinfo;
 mod py;
+mod resume;
 mod rules;
 mod service;
 mod sys;
@@ -90,6 +91,9 @@ fn run(a: &[&str]) -> i32 {
             println!(":: Terminal for apps that open one: {}", if ok { t.unwrap_or_default() } else { "none found".into() });
             if ok { 0 } else { 1 }
         }
+        ["--resume"] => { resume::at_login(); 0 }
+        ["--resume-arm", what @ ..] => resume::arm(what),
+        ["--resume-clear"] => { resume::clear(); 0 }
         ["--post-app"] => { rules::sync_rules(&config::load_config(), false); 0 }
         ["--mangohud-conf"] => { let (ok, m) = apps::write_mangohud_conf(); println!("{}", m); if ok { 0 } else { 1 } }
         ["--pacman-order", p] => tweaks::pacman_order_main(p),

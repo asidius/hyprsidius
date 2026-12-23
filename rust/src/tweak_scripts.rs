@@ -38,6 +38,8 @@ sudo -v || { echo "No password given. Nothing was changed."; exit 1; }
 if [ ! -f /etc/pacman.conf ] || ! command -v pacman >/dev/null; then echo "This isn't an Arch/Omarchy system."; exit 1; fi
 free_g=$(df --output=avail -BG / | tail -1 | tr -dc 0-9)
 if [ "${free_g:-0}" -lt 10 ]; then echo "Only ${free_g} GiB free on /. Omarchy needs 10 GiB for updates; free some space first."; exit 1; fi
+for i in $(seq 30); do getent hosts archlinux.org >/dev/null && break; [ "$i" = 1 ] && echo "Waiting for the network..."; sleep 2; done
+# @bios-check
 if command -v snapper >/dev/null; then
   say "Snapshot before changes"
   sudo snapper -c root create -d "hyprsidius tweaks $(date +%F)" && ok "snapshot made (Limine > Snapshots to roll back)" || warn "snapshot failed"
@@ -166,27 +168,38 @@ elif PAC -S --needed --noconfirm linux-cachyos linux-cachyos-headers; then
   limine_first
 else warn "kernel packages failed"; fi
 "####;
-/// Runs before anything else: Setup Mode has to be on first, or the EAC step would cost a second run.
+/// Omarchy only: reasons the EAC kernel can't be used at all.
 pub const EAC_PRE: &str = r####"
-say "Easy Anti-Cheat: checking the BIOS settings first"
-EAC_SKIP=""; todo=()
+EAC_SKIP=""
 if [ "$(boot_backend)" != limine ]; then
-  EAC_SKIP="Easy Anti-Cheat kernel skipped: it needs the Limine boot loader, this PC uses $(boot_backend || echo another one)"
-elif grep -q '\.snapshots' /proc/cmdline; then EAC_SKIP="Easy Anti-Cheat kernel skipped: this is a snapshot, start your normal system first"
-else
+  b=$(boot_backend); EAC_SKIP="Easy Anti-Cheat kernel skipped: it needs the Limine boot loader, this PC uses ${b:-another one}"
+elif grep -q '\.snapshots' /proc/cmdline; then EAC_SKIP="Easy Anti-Cheat kernel skipped: this is a snapshot, start your normal system first"; fi
+"####;
+/// Runs before anything is changed. Rebooting into the BIOS saves the setup, so the next login carries on by itself.
+/// Exit code 75: rebooting, stop whatever called this.
+pub const BIOS_CHECK: &str = r####"
+if [ -z "$EAC_SKIP" ]; then
+  say "Easy Anti-Cheat: checking the BIOS settings first"
+  todo=()
   [ "$(cat /sys/class/tpm/tpm0/tpm_version_major 2>/dev/null)" = 2 ] || todo+=("Turn on TPM 2.0 (AMD fTPM / Intel PTT)")
   { compgen -G '/sys/firmware/acpi/tables/IVRS*' || compgen -G '/sys/firmware/acpi/tables/DMAR*'; } >/dev/null || todo+=("Turn on IOMMU (AMD-Vi / VT-d)")
   if ! efi_on SetupMode && ! sudo test -f /var/lib/sbctl/keys/KEK/KEK.key; then
     todo+=("Turn Secure Boot off and delete its keys, so it is in Setup Mode (Windows with BitLocker: save your recovery key first)")
   fi
   if [ ${#todo[@]} -gt 0 ]; then
-    echo "  Fortnite's kernel needs these BIOS settings before it can be set up:"
+    echo "  Fortnite's kernel needs these BIOS settings before it can be set up (take a photo):"
     printf '    - %s\n' "${todo[@]}"
-    read -r -p "  Reboot into the BIOS now and run this again afterwards? N carries on without it. [y/N] " a
-    if [[ "$a" == [yY]* ]]; then systemctl reboot --firmware-setup && exit 0; warn "couldn't reboot into the BIOS"; fi
+    echo "  Nothing has been changed yet. If you reboot into the BIOS, this setup opens again by itself after you log in."
+    read -r -p "  Reboot into the BIOS now? N carries on without Fortnite's kernel. [y/N] " a
+    if [[ "$a" == [yY]* ]]; then
+      "$HS_BIN" --resume-arm ${HS_RESUME:-$HS_WHAT} || echo "  Couldn't save the setup: start it again yourself after the BIOS."
+      systemctl reboot --firmware-setup && exit 75
+      warn "couldn't reboot into the BIOS"
+    fi
     EAC_SKIP="Easy Anti-Cheat kernel skipped: change the BIOS settings listed at the start, then press Set up under Fortnite"
   else ok "ready. Near the end it asks before it adds its Secure Boot keys"; fi
 fi
+"$HS_BIN" --resume-clear
 [ -z "$EAC_SKIP" ] || echo "  $EAC_SKIP"
 "####;
 pub const STEP_EAC: &str = r####"
@@ -331,10 +344,22 @@ echo "Reboot to finish. Log: $LOG"
 /// CachyOS: the official eac-setup from cachyos-settings installs linux-cachyos-eac and everything it needs.
 pub const EAC_CACHY: &str = r####"#!/usr/bin/env bash
 set -uo pipefail
-echo "Sets up linux-cachyos-eac for Fortnite and other Easy Anti-Cheat v2 games."
-echo "Needs UEFI, TPM 2.0 and IOMMU on. It may ask you to put Secure Boot in Setup Mode in the BIOS;"
-echo "after that, run this again. Your normal kernel stays the default."
+say(){ printf '\n\033[1;97m:: %s\033[0m\n' "$*"; }
+ok(){ printf '\033[1;32m  ok\033[0m %s\n' "$*"; }
+warn(){ printf '\033[1;33m  !!\033[0m %s\n' "$*"; }
+efi_on(){ [ "$(od -An -t u1 -j4 -N1 "/sys/firmware/efi/efivars/$1-8be4df61-93ca-11d2-aa0d-00e098032b8c" 2>/dev/null | tr -d ' ')" = 1 ]; }
+echo "Sets up linux-cachyos-eac for Fortnite and other Easy Anti-Cheat v2 games. Your normal kernel stays the default."
+sudo -v || { echo "No password given. Nothing was changed."; exit 1; }
+EAC_SKIP=""
+# @bios-check
+[ -z "$EAC_SKIP" ] || exit 1
+for i in $(seq 30); do getent hosts archlinux.org >/dev/null && break; [ "$i" = 1 ] && echo "Waiting for the network..."; sleep 2; done
 sudo pacman -Syu --needed cachyos-settings || exit 1
 command -v eac-setup >/dev/null || { echo "eac-setup is missing: cachyos-settings 1.4.4 or newer is needed."; exit 1; }
-sudo eac-setup
+sudo eac-setup || exit 1
+if ! efi_on SecureBoot; then
+  echo; echo "Last step: turn Secure Boot ON in the BIOS. Don't restore the factory keys."
+  grep -qi micro-star /sys/class/dmi/id/board_vendor 2>/dev/null && echo "MSI board: set Image Execution Policy to Deny Execute for every device type."
+  read -r -p "Reboot into the BIOS now? [y/N] " a; [[ "$a" == [yY]* ]] && systemctl reboot --firmware-setup
+fi
 "####;

@@ -21,6 +21,11 @@ pub const TWEAKS: [(&str, &str, &str); 9] = [
     ("kernel", "CachyOS kernel", "linux-cachyos as the default kernel."),
     ("eac", "Easy Anti-Cheat kernel", "linux-cachyos-eac for Fortnite, as a separate boot entry. Checks your BIOS settings first and tells you what to change. Needs the Limine boot loader; skipped on others."),
 ];
+/// The steps that touch the boot setup; left out of "Without kernel changes".
+pub const KERNEL_KEYS: [&str; 2] = ["kernel", "eac"];
+/// Extra key for Set up this PC: the tweaks without KERNEL_KEYS.
+pub const NO_KERNEL: &str = "nokernel";
+pub const SETUPS: [&str; 2] = ["Full performance", "Without kernel changes"];
 pub const SCHED_MODES: [(&str, &str); 2] = [("none", "None: BORE, like stock CachyOS (recommended)"), ("lavd", "scx_lavd all the time (auto power, performance while gaming)")];
 
 fn cache() -> PathBuf { let p = paths::home().join(".cache/hyprsidius"); let _ = std::fs::create_dir_all(&p); p }
@@ -34,14 +39,18 @@ fn step(k: &str) -> &'static str {
 
 pub fn build_script(selected: &[&str], sched: &str) -> String {
     let sel: Vec<&str> = TWEAKS.iter().map(|t| t.0).filter(|k| selected.contains(k)).collect();
-    let mut out = vec![S::HEAD.to_string(), format!("HS_APP={}", shquote(&paths::app_dir().to_string_lossy())),
-                       format!("HS_BIN={}", hs_bin()), format!("HS_SCHED={}", shquote(sched)),
-                       format!("HS_GAME_PKGS=({})", game_pkgs().iter().map(|p| shquote(p)).collect::<Vec<_>>().join(" "))];
+    let eac = sel.contains(&"eac");
+    let (h1, h2) = S::HEAD.split_once("# @bios-check\n").unwrap();
+    let mut out = vec![h1.to_string(), format!("HS_WHAT={}", shquote(&format!("tweaks {} {}", sched, sel.join(" ")))), format!("HS_BIN={}", hs_bin())];
+    if eac { out.push(S::EAC_PRE.into()); out.push(S::BIOS_CHECK.into()); }
+    else { out.push("\"$HS_BIN\" --resume-clear".into()); }  // this run replaces one that was waiting
+    out.extend([h2.to_string(), format!("HS_APP={}", shquote(&paths::app_dir().to_string_lossy())),
+                       format!("HS_SCHED={}", shquote(sched)),
+                       format!("HS_GAME_PKGS=({})", game_pkgs().iter().map(|p| shquote(p)).collect::<Vec<_>>().join(" "))]);
     if !sel.contains(&"repos") {
         out.push(r#"grep -q '^\[cachyos' /etc/pacman.conf || { echo "CachyOS repos aren't added: package steps skipped."; STOP_PKGS=1; }"#.into());
     }
-    if sel.contains(&"eac") { out.push(S::EAC_PRE.into()); }
-    if !sel.contains(&"repos") && (sel.contains(&"kernel") || sel.contains(&"eac")) { out.push(S::SYNC.into()); }
+    if !sel.contains(&"repos") && (sel.contains(&"kernel") || eac) { out.push(S::SYNC.into()); }
     out.extend(sel.iter().map(|k| step(k).to_string()));
     out.push(S::TAIL.into());
     out.join("\n")
@@ -131,7 +140,18 @@ mod tests {
         bash_ok(&build_script(&all, "none"));
         for k in &all { bash_ok(&build_script(&[k], "lavd")); }
         bash_ok(&format!("{}{}{}", S::UNDO, S::UNDO_REPOS, S::UNDO_TAIL));
-        bash_ok(S::EAC_CACHY);
+        let c = eac_cachy_script(O::CACHY_KDE);
+        assert!(c.contains("--resume-arm") && !c.contains("@bios-check"));
+        bash_ok(&c);
+        let keys = ["tweaks", "steam", NO_KERNEL];
+        bash_ok(&newpc_script(OMARCHY, &keys));
+    }
+    #[test]
+    fn no_kernel_changes_boot_nothing() {
+        let sel: Vec<&str> = TWEAKS.iter().map(|t| t.0).filter(|k| !KERNEL_KEYS.contains(k)).collect();
+        assert_eq!(sel.len(), 7);
+        let s = build_script(&sel, "none");
+        for bad in ["omarchy-kernel", "omarchy-boot-rebuild", "omarchy-boot-cmdline", "linux-cachyos", "--resume-arm", "ENABLE_UKI"] { assert!(!s.contains(bad), "{}", bad); }
     }
     #[test]
     fn repo_order() {
@@ -201,10 +221,14 @@ pub fn newpc_plan(os: &str) -> Vec<&'static str> {
     }
 }
 
+fn eac_cachy_script(os: &str) -> String {
+    S::EAC_CACHY.replacen("# @bios-check\n", &format!("HS_WHAT={}\nHS_BIN={}\n{}", shquote(&format!("eac {}", os)), hs_bin(), S::BIOS_CHECK), 1)
+}
+
 pub fn eac_run(os: &str) -> Option<String> {
     if os == OMARCHY { return run(&["eac"], "none"); }
     let p = cache().join("eac.sh");
-    let _ = std::fs::write(&p, S::EAC_CACHY);
+    let _ = std::fs::write(&p, eac_cachy_script(os));
     chmod_x(&p);
     sys::run_in_terminal(&format!("bash {}; echo; read -r -p 'Press Enter to close. ' _", shquote(&p.to_string_lossy())))
 }
@@ -239,9 +263,11 @@ pub fn newpc_script(os: &str, keys: &[&str]) -> String {
         match k {
             "tweaks" => {
                 let p = c.join("omarchy-tweaks.sh");
-                let all: Vec<&str> = TWEAKS.iter().map(|t| t.0).collect();
+                let all: Vec<&str> = TWEAKS.iter().map(|t| t.0).filter(|k| !(keys.contains(&NO_KERNEL) && KERNEL_KEYS.contains(k))).collect();
                 let _ = std::fs::write(&p, build_script(&all, "none"));
-                out.push(format!("HS_NO_REBOOT=1 bash {} || warn 'tweaks reported problems (see their summary above)'", shquote(&p.to_string_lossy())));
+                out.push(format!("HS_NO_REBOOT=1 HS_RESUME={} bash {}; rc=$?", shquote(&format!("newpc {} {}", os, keys.join(" "))), shquote(&p.to_string_lossy())));
+                out.push("[ $rc -ne 75 ] || exit 0  # rebooting into the BIOS, it carries on after login".into());
+                out.push("[ $rc -eq 0 ] || warn 'tweaks reported problems (see their summary above)'".into());
             }
             "apps" => {
                 let ids: Vec<String> = crate::kde::KDE_APPS.iter().filter(|a| !(a.id == "luciole" && os == BAZZITE)).map(|a| a.id.to_string()).collect();

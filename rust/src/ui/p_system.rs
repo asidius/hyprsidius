@@ -112,7 +112,7 @@ fn eac_section(os: &str) -> Value {
     let (title, how) = if os == O::OMARCHY { ("linux-cachyos-eac", "CachyOS's signed EAC kernel as a separate boot entry, next to your CachyOS kernel. Needs the Limine boot loader.") }
                        else { ("linux-cachyos-eac", "CachyOS's signed EAC kernel and its dependencies, added as a separate boot entry.") };
     sec("Fortnite and Easy Anti-Cheat", vec![info("eac_i", title, how, vec![("actions", json!([actl("eac", "Set up")]))])],
-        if os == O::OMARCHY { "Part of the one-click setup. Use this if it was skipped for a BIOS setting. Don't use Omarchy's own Secure Boot setup with it: that drops the CachyOS kernel." }
+        if os == O::OMARCHY { "Part of the full setup. Use this if it was skipped for a BIOS setting. Don't use Omarchy's own Secure Boot setup with it: that drops the CachyOS kernel." }
         else { "It asks before it changes Secure Boot keys. Your normal kernel stays the default." }, vec![])
 }
 
@@ -125,6 +125,13 @@ fn cursor_section() -> Value {
 }
 
 const DEFAULT_ON: [&str; 9] = ["repos", "gaming", "scheduler", "perf", "swap", "shader", "vrr", "kernel", "eac"];
+
+/// Which of the two setups is picked (shared by Tweaks and Set up this PC, remembered).
+fn with_kernel(cfg: &C::Cfg) -> bool { cfg.get("tweaks_kernel").map(py::truthy).unwrap_or(true) }
+fn setup_choice(rid: &str, cfg: &C::Cfg) -> Value {
+    choice(rid, "Performance setup", &TW::SETUPS.iter().map(|x| x.to_string()).collect::<Vec<_>>(), if with_kernel(cfg) { 0 } else { 1 },
+        if with_kernel(cfg) { "Includes the CachyOS kernel and Fortnite's EAC kernel" } else { "Everything else, with your current kernel and boot setup left alone" }, true, None, None)
+}
 
 pub struct Tweaks { d: Map<String, Value>, folio_busy: bool }
 impl Tweaks { pub fn new() -> Self { Tweaks { d: Map::new(), folio_busy: false } } }
@@ -149,7 +156,13 @@ impl Page for Tweaks {
             out.push(sec0("", vec![note("notomarchy", "This doesn't look like Omarchy", &format!("Hyprsidius detected {}. These tweaks change pacman's repos and system services, made for Omarchy only.", O::label(det)), true, None),
                                    switch("sure", "Run them anyway", py::truthy(&v(&self.d, "sure", json!(false))), "", true)]));
         }
-        let mut rows: Vec<Value> = TW::TWEAKS.iter().map(|(k, t, dd)| check(&format!("tw:{}", k), t, py::truthy(&v(&self.d, &format!("tw:{}", k), json!(DEFAULT_ON.contains(k)))), dd, true, None, None)).collect();
+        if crate::resume::pending() {
+            out.push(sec0("", vec![note("resume_n", "Setup waiting to continue", "It stopped so you could change BIOS settings. It opens by itself after the next login, or continue now.", false,
+                                        Some(vec![actp("resume", "Continue setup"), actl("forget", "Forget it")]))]));
+        }
+        let kern = with_kernel(&cfg);
+        let mut rows: Vec<Value> = vec![setup_choice("which", &cfg)];
+        rows.extend(TW::TWEAKS.iter().filter(|t| kern || !TW::KERNEL_KEYS.contains(&t.0)).map(|(k, t, dd)| check(&format!("tw:{}", k), t, py::truthy(&v(&self.d, &format!("tw:{}", k), json!(DEFAULT_ON.contains(k)))), dd, true, None, None)));
         rows.push(choice("sched", "Scheduler at boot", &TW::SCHED_MODES.iter().map(|x| x.1.to_string()).collect::<Vec<_>>(), py::int(&v(&self.d, "sched", json!(0))), "", true, None, None));
         rows.push(note("lo", "Steam launch option", "After the tweaks, set each game's launch option to game-performance %command% (Steam > game > Properties). It holds performance mode while the game runs.", false, None));
         rows.push(buttons("tb", vec![bi("copylo", "Copy launch option", None), bi("run", "Set up performance stack", Some("primary"))]));
@@ -176,11 +189,15 @@ impl Page for Tweaks {
             "run" => {
                 let (det, _, _) = O::detect();
                 if det != O::OMARCHY && !py::truthy(&v(&self.d, "sure", json!(false))) { return Some(toast_quiet("Turn on “Run them anyway” first")); }
-                let sel: Vec<&str> = TW::TWEAKS.iter().map(|t| t.0).filter(|k| py::truthy(&v(&self.d, &format!("tw:{}", k), json!(DEFAULT_ON.contains(k))))).collect();
+                let kern = with_kernel(&C::load_config());
+                let sel: Vec<&str> = TW::TWEAKS.iter().map(|t| t.0).filter(|k| (kern || !TW::KERNEL_KEYS.contains(k)) && py::truthy(&v(&self.d, &format!("tw:{}", k), json!(DEFAULT_ON.contains(k))))).collect();
                 if sel.is_empty() { return Some(toast_quiet("Nothing ticked")); }
                 let term = TW::run(&sel, TW::SCHED_MODES[py::int(&v(&self.d, "sched", json!(0))) as usize].0);
                 toast_quiet(match term { Some(t) => format!("Running in {}. Enter your password there.", t), None => "No terminal found. Install kitty or foot.".into() })
             }
+            "which" => { save_kv(vec![("tweaks_kernel", json!(py::int(value) == 0))]); ok() }
+            "resume" => in_term(crate::resume::run(), "Continuing"),
+            "forget" => { crate::resume::clear(); ok() }
             "eac" => { let t = TW::eac_run(&O::current(&C::load_config())); in_term(t, "Setting up Easy Anti-Cheat") }
             "copylo" => res_kw(Some("Copied: game-performance %command%".into()), false, vec![("copy", json!("game-performance %command%"))]),
             "folio" => {
@@ -225,6 +242,7 @@ impl Page for System {
         let c = Value::Object(cfg.clone());
         let os = O::current(&cfg);
         let mut rows: Vec<Value> = TW::newpc_plan(&os).into_iter().map(|k| { let (t, s) = TW::newpc_step(k); check(&format!("np:{}", k), t, py::truthy(&v(&self.d, &format!("np:{}", k), json!(true))), s, true, None, None) }).collect();
+        if rows.iter().any(|r| r["id"] == "np:tweaks") { rows.insert(1, setup_choice("which", &cfg)); }
         rows.push(buttons("npb", vec![bi("setup", "Set up this PC", Some("primary"))]));
         let mut out = vec![sec("Set up this PC", rows, &format!("Everything Hyprsidius installs for {}, in the right order, in one terminal with one password prompt. Steps already done are skipped.", O::label(&os)), vec![])];
         let m = c.get("usb_replug_method").map(py::s).unwrap_or("auto".into());
@@ -265,13 +283,15 @@ impl Page for System {
             "setup" => {
                 let cfg = C::load_config();
                 let os = O::current(&cfg);
-                let keys: Vec<&str> = TW::newpc_plan(&os).into_iter().filter(|k| py::truthy(&v(&self.d, &format!("np:{}", k), json!(true)))).collect();
+                let mut keys: Vec<&str> = TW::newpc_plan(&os).into_iter().filter(|k| py::truthy(&v(&self.d, &format!("np:{}", k), json!(true)))).collect();
                 if keys.is_empty() { return Some(toast_quiet("Nothing ticked")); }
+                if !with_kernel(&cfg) { keys.push(TW::NO_KERNEL); }
                 if O::overridden(&cfg) { return Some(toast_quiet(format!("Pages are set to {} by hand. Switch back to the detected setup first", O::label(&os)))); }
                 let t = TW::newpc_run(&os, &keys);
                 cx.job();
                 toast_quiet(match t { Some(t) => format!("Setting up in {}. Enter your password there.", t), None => "No terminal found".into() })
             }
+            "which" => { save_kv(vec![("tweaks_kernel", json!(py::int(value) == 0))]); ok() }
             "u_secs" => { save_kv(vec![("usb_replug_seconds", json!(py::int(value)))]); quiet() }
             "u_method" => { save_kv(vec![("usb_replug_method", json!(U::METHODS[py::int(value) as usize].0))]); quiet() }
             "u_audio" => { save_kv(vec![("usb_replug_audio", json!(py::truthy(value)))]); quiet() }
