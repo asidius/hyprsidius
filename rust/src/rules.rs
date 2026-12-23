@@ -328,6 +328,13 @@ pub fn build_lua(cfg: &Cfg, profile: Option<&str>) -> String {
         out.push("".into());
     }
 
+    // the title bar in the theme's raised colour, see-through and blurred
+    if crate::omtheme::enabled(cfg) {
+        out.push("-- Glass title bar".into());
+        out.push(GLASS_TITLEBAR.into());
+        out.push("".into());
+    }
+
     // appearance
     let ap = cfg.get("appearance").cloned().unwrap_or(json!({}));
     let bl = cfg.get("blur").cloned().unwrap_or(json!({}));
@@ -618,6 +625,16 @@ const OMARCHY_GLOBAL_WORKSPACES: &str = r#"if o and o.workspaces then
   -- moving a whole workspace to another monitor would renumber it
   for _, dir in ipairs({ "LEFT", "RIGHT", "UP", "DOWN" }) do pcall(hl.unbind, "SUPER + SHIFT + ALT + " .. dir) end
 end"#;
+
+const GLASS_TITLEBAR: &str = r##"do
+  local f = io.open((os.getenv("HOME") or "") .. "/.local/state/omarchy/current/theme/colors.toml")
+  if f and hl.plugin and hl.plugin.hyprbars then
+    local text = f:read("*a")
+    local c = text:match('\nlighter_background%s*=%s*"#(%x%x%x%x%x%x)"')
+    if c then pcall(hl.config, { plugin = { hyprbars = { bar_color = "rgba(" .. c .. "b8)", bar_blur = true } } }) end
+  end
+  if f then f:close() end
+end"##;
 
 /// Omarchy's shell bar draws 1-5 on every screen: swap in a widget that shows each monitor's own.
 pub fn sync_omarchy_bar() {

@@ -231,6 +231,7 @@ pub fn load_config() -> Cfg {
     cfg.insert("binds".into(), b);
     setdefault(&mut cfg, "tray", json!(false));
     setdefault(&mut cfg, "float_self", json!(true));
+    setdefault(&mut cfg, "wall_theme", json!(true));
     setdefault(&mut cfg, "tray_commands", json!([{"name": "EAC setup (boot)", "command": "sudo eac-setup boot", "terminal": true}]));
     setdefault(&mut cfg, "programs", json!({}));
     setdefault(&mut cfg, "keybinds", json!([]));

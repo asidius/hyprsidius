@@ -685,6 +685,11 @@ impl Page for Look {
             spin("b_vib", "Colour boost", py::float(&dv("b_vib", b["vibrancy"].clone())), 0.0, 1.0, 0.05, 2, "Vibrancy: makes colours behind the glass richer", bm, None),
         ], "Frosted glass behind see-through windows, bars and menus. Applies on Save and overrides the theme's blur.", vec![actp("blur_save", "Save")]));
         out.push(glass_section());
+        if crate::sys::which("omarchy-theme-set").is_some() {
+            out.insert(0, sec("Wallpaper theme", vec![switch("wall_theme", "Theme from my wallpaper", crate::omtheme::enabled(&cfg),
+                "The whole Omarchy theme in the apps' colours, turned to your wallpaper's hue", true)],
+                "Turn off to go back to the theme you had.", vec![]));
+        }
         out
     }
 
@@ -692,6 +697,16 @@ impl Page for Look {
         let i = arg(rid).to_string();
         let dv = |d: &Map<String, Value>, k: &str, s: Value| v(d, k, s);
         Some(match h(rid).as_str() {
+            "wall_theme" => {
+                let on = py::truthy(value);
+                let mut c = C::load_config();
+                c.insert("wall_theme".into(), json!(on));
+                let _ = C::save_config(&c);
+                let msg = if on { match crate::omtheme::sync(true) { Ok(_) => "Wallpaper theme on".to_string(), Err(e) => e } }
+                          else { crate::omtheme::revert(); "Back to your theme".to_string() };
+                crate::rules::sync_rules(&C::load_config(), false);
+                toast(msg)
+            }
             "t_install" => {
                 let mut opts = vec![];
                 if !py::truthy(&dv(&self.d, &format!("t_pkgs:{}", i), json!(true))) { opts.push("--no-pkgs"); }

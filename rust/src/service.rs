@@ -255,6 +255,19 @@ fn start_service() -> Option<Arc<AtomicBool>> {
         }
         *l = Some(sig);
     });
+    // the Omarchy theme follows the wallpaper
+    let seen: Arc<Mutex<Option<(String, SystemTime)>>> = Arc::new(Mutex::new(None));
+    svc.every(5.0, move |s| {
+        let sig = palette::wallpaper_signature(&s.cfg());
+        let mut seen = seen.lock().unwrap();
+        if *seen == sig { return; }
+        *seen = sig;
+        match crate::omtheme::sync(false) {
+            Ok(true) => log("wallpaper theme applied"),
+            Err(e) => log(&format!("wallpaper theme: {}", e)),
+            _ => {}
+        }
+    });
     // Hyprsidius must load last: if an update of your setup rewrote hyprland.lua, put it back
     let quiet = Arc::new(Mutex::new(Instant::now()));
     svc.every(20.0, move |_| {

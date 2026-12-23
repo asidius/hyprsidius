@@ -137,7 +137,9 @@ pub const STEP_PERF: &str = r####"
 if [ "$STOP_PKGS" = 0 ]; then
   say "CachyOS system tuning"
   for s in tlp tuned; do systemctl is-active -q "$s" 2>/dev/null && { sudo systemctl disable --now "$s" && ok "turned off $s (clashes with power-profiles-daemon)"; }; done
-  pk=(cachyos-settings power-profiles-daemon ananicy-cpp)
+  pk=(cachyos-settings ananicy-cpp)
+  # Omarchy ships its own build of power-profiles-daemon, which clashes with the stock one
+  pacman -T power-profiles-daemon >/dev/null 2>&1 || pk+=(power-profiles-daemon)
   inrepo cachyos-ananicy-rules && pk+=(cachyos-ananicy-rules)
   PAC -S --needed --noconfirm "${pk[@]}" && ok "${pk[*]}" || warn "tuning packages failed (a file clash with Omarchy? see the log)"
   for s in power-profiles-daemon ananicy-cpp systemd-oomd; do
@@ -269,7 +271,7 @@ else printf '\n\033[1;33m%d step(s) need a look:\033[0m\n' "${#FAILS[@]}"; print
 [ ${#NOTES[@]} -eq 0 ] || { printf '\nSkipped:\n'; printf '  - %s\n' "${NOTES[@]}"; }
 if [ ${#FAILS[@]} -ne 0 ]; then
   sleep 1
-  ERRS=$(grep -aE '^(error|==> ERROR|curl:|gpg:)|: error:|failed to |exists in filesystem|breaks dependency' "$LOG" | tail -n 12)
+  ERRS=$(grep -aE '^(error|==> ERROR|curl:|gpg:)|: error:|failed to |exists in filesystem|breaks dependency|are in conflict' "$LOG" | grep -v 'failed retrieving file' | tail -n 12)
   [ -z "$ERRS" ] || printf '\nErrors:\n%s\n' "$ERRS"
   if command -v wl-copy >/dev/null; then
     printf '%s\n' "${FAILS[@]}" "$ERRS" | wl-copy && echo "(Copied to the clipboard: just paste it.)"

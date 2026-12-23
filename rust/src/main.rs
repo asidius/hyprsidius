@@ -13,6 +13,7 @@ mod misc;
 mod mouse;
 mod myterm;
 mod omarchy;
+mod omtheme;
 mod osdetect;
 mod palette;
 mod paths;
@@ -139,6 +140,7 @@ fn run(a: &[&str]) -> i32 {
             println!(":: Tray icon is on");
             0
         }
+        ["--wallpaper-theme"] => match omtheme::sync(true) { Ok(c) => { println!("{}", if c { "Theme applied" } else { "Nothing to do" }); 0 } Err(e) => { println!("{}", e); 1 } },
         ["--post-theme"] => { hooks::post_theme(); 0 }
         ["--post-install"] => { hooks::post_install(); 0 }
         ["--omarchy-shell-on", rest @ ..] => { let (ok, m) = omarchy::switch_on(rest.first().copied()); println!("{}", m); if ok { 0 } else { 1 } }

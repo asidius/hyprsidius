@@ -80,6 +80,7 @@ pub fn post_install() {
     else if had_tray { sys::start_tray(); }
     fix_theme_gtk4();
     fix_theme_gtk4_blur();
+    if let Err(e) = crate::omtheme::sync(false) { println!("Wallpaper theme: {}", e); }
     let fixed = misc::fix_noctalia_legacy();
     if !fixed.is_empty() { println!("Updated old Noctalia settings in: {}", fixed.join(", ")); }
     println!("Hyprsidius {} installed", paths::VERSION);
