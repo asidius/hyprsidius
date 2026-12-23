@@ -150,7 +150,6 @@ impl Page for Tweaks {
                       else { "CachyOS already ships this tuning (repos, kernel, schedulers, zram). Nothing to add." };
             let mut v_ = vec![sec("Tweaks", vec![head, note("none", &format!("No tweaks for {}", O::label(&cur)), msg, false, None)], desc, vec![])];
             if cur != O::BAZZITE { v_.push(eac_section(&cur)); }
-            v_.push(cursor_section());
             return v_;
         }
         let mut out = vec![sec("Tweaks", vec![head], desc, vec![])];

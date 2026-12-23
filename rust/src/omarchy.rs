@@ -63,7 +63,7 @@ fn config_files() -> Vec<PathBuf> {
     let rules = paths::rules_file();
     let mut v: Vec<PathBuf> = crate::wsbehave::rglob(&paths::hypr_dir(), "").into_iter().filter(|f| {
         let ext = f.extension().map(|e| e.to_string_lossy().into_owned()).unwrap_or_default();
-        (ext == "lua" || ext == "conf") && *f != rules && !f.components().any(|c| c.as_os_str() == "noirglass")
+        (ext == "lua" || ext == "conf") && *f != rules && !f.components().any(|c| c.as_os_str() == "noirglass" || c.as_os_str() == "blackice")
     }).collect();
     v.sort();
     v

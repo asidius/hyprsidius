@@ -144,7 +144,7 @@ pub fn apply_script(os: &str) -> String {
         out.push(format!("[ -e {} ] && mkdir -p {} && cp -rL {} {}", q(&p), q(bk.join(part).parent().unwrap()), q(&p), q(&bk.join(part))));
     }
     out.extend([format!("echo '  kept in {}'", bk.to_string_lossy()), "say 'Applying your setup'".into(),
-        format!("rm -f {}", q(&xc.join("fish/conf.d/noirglass.fish"))),
+        format!("rm -f {} {}", q(&xc.join("fish/conf.d/noirglass.fish")), q(&xc.join("fish/conf.d/blackice.fish"))),
         format!("cp -r --remove-destination {}/. {}/", q(&src), q(&xc)),
         format!("{} --myterm-fixup || warn 'adjusting for this PC failed'", hs),
         "command -v fish >/dev/null && fish -c 'set -U fish_greeting \"\"' 2>/dev/null".into(),

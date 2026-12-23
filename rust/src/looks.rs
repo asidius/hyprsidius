@@ -16,13 +16,20 @@ pub fn themes() -> Vec<Theme> {
         module: paths::hypr_dir().join("noirglass/init.lua"),
         border: json!({"border_size": 1, "active": ["rgba(ffffff40)", "rgba(ffffff40)"], "gradient": false,
                        "angle": 45, "inactive": "rgba(ffffff14)", "rounding": 12, "gaps_in": 4, "gaps_out": 8}),
+    }, Theme {
+        id: "blackice", name: "Black ICE", dir: paths::app_dir().join("themes/blackice-hyprland"),
+        summary: "Noir Glass in teal and near-black: the same glass desktop and Noctalia bar, dock, lock and login screens, with a teal accent on what is focused.",
+        preview: "base/wallpaper/blackice-ridge.png", marker: "-- >>> Black ICE (install.sh) >>>",
+        module: paths::hypr_dir().join("blackice/init.lua"),
+        border: json!({"border_size": 1, "active": ["rgba(6ec8ccb3)", "rgba(6ec8ccb3)"], "gradient": false,
+                       "angle": 45, "inactive": "rgba(cde1e41f)", "rounding": 12, "gaps_in": 4, "gaps_out": 8}),
     }]
 }
 
 /// Why this theme can't be installed here, or "".
 pub fn theme_blocked(t: &Theme) -> &'static str {
-    if t.id == "noirglass" && crate::osdetect::is_omarchy() {
-        return "Omarchy detected. Noir Glass replaces the bar, terminal and GTK theme, which clashes with Omarchy's own themes.";
+    if (t.id == "noirglass" || t.id == "blackice") && crate::osdetect::is_omarchy() {
+        return "Omarchy detected. This theme replaces the bar, terminal and GTK theme, which clashes with Omarchy's own themes.";
     }
     ""
 }
@@ -39,8 +46,11 @@ pub fn theme_job(t: &Theme, action: &str, opts: &[&str]) -> Option<String> {
     let script = if action == "uninstall" { "uninstall.sh" } else { "install.sh" };
     let mut args: Vec<String> = opts.iter().map(|s| s.to_string()).collect();
     if action == "config" { args.push("--config".into()); }
-    let body = format!("cd {} && bash {} {}; {}; echo; read -r -p 'Done. Press Enter to close. ' _",
-                       shquote(&t.dir.to_string_lossy()), script, args.iter().map(|a| shquote(a)).collect::<Vec<_>>().join(" "),
+    // one look at a time: take the other one out first, so their Noctalia files don't stack
+    let first: String = themes().iter().filter(|o| action == "install" && o.id != t.id && theme_installed(o))
+        .map(|o| format!("(cd {} && bash uninstall.sh); ", shquote(&o.dir.to_string_lossy()))).collect();
+    let body = format!("{}cd {} && bash {} {}; {}; echo; read -r -p 'Done. Press Enter to close. ' _",
+                       first, shquote(&t.dir.to_string_lossy()), script, args.iter().map(|a| shquote(a)).collect::<Vec<_>>().join(" "),
                        paths::command(&["--post-theme"]));
     crate::sys::run_in_terminal(&body)
 }

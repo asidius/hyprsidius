@@ -320,7 +320,7 @@ pub fn config_app_homes() -> Vec<Map<String, Value>> {
         }
         let Ok(bytes) = std::fs::read(&p) else { continue };
         let text = String::from_utf8_lossy(&bytes);
-        let src = if p.to_string_lossy().contains("noirglass") { "theme" } else { "your config" };
+        let src = if p.to_string_lossy().contains("noirglass") || p.to_string_lossy().contains("blackice") { "theme" } else { "your config" };
         for m in rule_re().find_iter(&text) {
             let chunk = table(&text, m.end());
             let Some(mm) = match_re().captures(chunk) else { continue };

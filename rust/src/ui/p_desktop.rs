@@ -413,7 +413,7 @@ impl Page for Monitors {
         let mut lrows = vec![row("canvas", "monitors", "", "", vec![("mons", json!(canvas)), ("primary", json!(prim_name))]),
             choice("prim", "Primary monitor", &pn, idx_of(&names, &prim_name).unwrap_or(0) as i64, "", true, None, None),
             switch("ws1", "Workspace 1 opens on the primary monitor", py::truthy(&v(&self.d, "ws1", cfg.get("primary_ws1").cloned().unwrap_or(json!(true)))), "", true),
-            switch("sc_on", "Set app scaling", sc_on, "GTK and XWayland apps like Steam. Omarchy sets 2, which makes them huge on a 1x monitor. Restart the app to see it.", true),
+            switch("sc_on", "Set app scaling", sc_on, "GTK and XWayland apps like Steam. A setting of 2 makes them huge on a 1x monitor. Restart the app to see it.", true),
             choice("sc_val", "App scale", &strs(&["1", "2", "3"]), py::int(&v(&self.d, "sc_val", json!(sv))), "", sc_on, None, None),
             choice("align", "Line up along", &strs(&["Top edges", "Centres", "Bottom edges"]), py::int(&v(&self.d, "align", json!(0))), "", true, None, None)];
         if !gaps.is_empty() {
@@ -602,7 +602,7 @@ impl Look {
     fn theme_go(&self, cx: &mut Cx, rid: &str, action: &str, opts: &[&str]) -> Value {
         let ts = L::themes();
         let t = &ts[argi(rid)];
-        if (action == "install" || action == "config") && !L::theme_blocked(t).is_empty() { return toast_quiet("Noir Glass is blocked on Omarchy."); }
+        if (action == "install" || action == "config") && !L::theme_blocked(t).is_empty() { return toast_quiet("This theme is blocked on Omarchy."); }
         let term = L::theme_job(t, action, opts);
         cx.job();
         toast_quiet(term_msg(term, &format!("{}: follow the steps", t.name)))
@@ -615,7 +615,7 @@ pub fn glass_section() -> Value {
     let gm = ["theme", "on", "off"];
     sec("Hyprsidius window", vec![
         choice("glass", "Glass background", &strs(&["Follow the theme", "On", "Off"]), gm.iter().position(|x| *x == g).unwrap_or(0) as i64,
-               "See-through window so Hyprland's blur shows behind it. Follow the theme turns it on when Noir Glass is installed.", true, None, None),
+               "See-through window so Hyprland's blur shows behind it. Follow the theme turns it on when Noir Glass or Black ICE is installed.", true, None, None),
         spin("glass_amt", "Glass opacity", c.get("glass_opacity").map(py::float).unwrap_or(0.55), 0.15, 0.95, 0.05, 2, "Lower shows more of the blur behind the window", true, None),
     ], "How this app's own window looks.", vec![])
 }
@@ -685,7 +685,7 @@ impl Page for Look {
             spin("b_vib", "Colour boost", py::float(&dv("b_vib", b["vibrancy"].clone())), 0.0, 1.0, 0.05, 2, "Vibrancy: makes colours behind the glass richer", bm, None),
         ], "Frosted glass behind see-through windows, bars and menus. Applies on Save and overrides the theme's blur.", vec![actp("blur_save", "Save")]));
         out.push(glass_section());
-        if crate::sys::which("omarchy-theme-set").is_some() {
+        if crate::osdetect::current(&cfg) == crate::osdetect::OMARCHY && crate::sys::which("omarchy-theme-set").is_some() {
             out.insert(0, sec("Wallpaper theme", vec![switch("wall_theme", "Theme from my wallpaper", crate::omtheme::enabled(&cfg),
                 "The whole Omarchy theme in the apps' colours, turned to your wallpaper's hue", true)],
                 "Turn off to go back to the theme you had.", vec![]));

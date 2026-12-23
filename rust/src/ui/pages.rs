@@ -61,7 +61,7 @@ pub fn words(k: &str) -> &'static str {
 }
 
 pub fn page_keys(os: &str) -> Vec<&'static str> {
-    let mut keys: Vec<&str> = if O::is_hyprland(os) { PAGES_HYPR.iter().copied().filter(|k| *k != "omarchyshell" || os == O::CACHY_HYPR).collect() }
+    let mut keys: Vec<&str> = if O::is_hyprland(os) { PAGES_HYPR.iter().copied().filter(|k| *k != "omarchyshell" || (os == O::CACHY_HYPR && crate::omarchy::active(&crate::config::load_config()))).collect() }
                               else { PAGES_KDE.iter().copied().filter(|k| *k != "vpn" || os == O::CACHY_KDE).collect() };
     if !crate::updates::available() || os == O::BAZZITE { keys.retain(|k| *k != "updates"); }
     keys.sort_by_key(|k| NAV_GROUPS.iter().position(|g| *g == nav(k).1).unwrap_or(99));

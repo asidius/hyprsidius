@@ -448,7 +448,7 @@ pub fn build_lua(cfg: &Cfg, profile: Option<&str>) -> String {
         }
     }
 
-    if map.contains_key("gaming") || paths::hypr_dir().join("noirglass").exists() {
+    if map.contains_key("gaming") || paths::hypr_dir().join("noirglass").exists() || paths::hypr_dir().join("blackice").exists() {
         let g = lua_q(r"(?i)^(fortnite.*|steam_app_.*|gamescope.*|.*-win64-shipping\.exe)$");
         out.extend(["".into(), "-- The gaming workspace is never the start workspace and only shows while a game is on it".into(),
                     "pcall(hl.workspace_rule, { workspace = \"name:gaming\", persistent = false, default = false })".into(),

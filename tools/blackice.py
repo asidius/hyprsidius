@@ -27,6 +27,7 @@ def recolour(text):
     text = re.sub(r"#([0-9a-fA-F]{8}|[0-9a-fA-F]{6})(?![0-9a-fA-F])",
                   lambda m: "#%s%02x%02x%02x" % ((m[1][:2] if len(m[1]) == 8 and False else "",) + tint(rgb(m[1][:6].lower()))) + m[1][6:], text)
     def triple(m, sep=","): return m[1] + sep.join(map(str, tint((int(m[2]), int(m[3]), int(m[4])))))
+    text = re.sub(r"(rgba?\()([0-9a-fA-F]{6})(?=[0-9a-fA-F]{2}\)|\))", lambda m: m[1] + "%02x%02x%02x" % tint(rgb(m[2].lower())), text)
     text = re.sub(r"(rgba?\(\s*)(\d+)\s*,\s*(\d+)\s*,\s*(\d+)", triple, text)
     text = re.sub(r"([34]8;2;)(\d+);(\d+);(\d+)", lambda m: triple(m, ";"), text)
     text = re.sub(r"(?m)^([\w. \-]+=\s*|.*--key \w*Color )(\d{1,3}),(\d{1,3}),(\d{1,3})(?=\s*$)", triple, text)
@@ -49,8 +50,23 @@ def accents(text):
         out.append(line)
     return "\n".join(out)
 
-for edition in ("cachy", "bazzite"):
-    src, dst = f"app/themes/noirglass-kde-{edition}", f"app/themes/blackice-kde-{edition}"
+PALETTE = {"primary": "#6ec8cc", "secondary": "#93dde0", "tertiary": "#3f8f96", "error": "#ff7d88", "outline_variant": "#202d2f"}
+
+def shell(name, text):
+    """Noctalia and Hyprland: the accent marks what is on or focused."""
+    if name == "BlackICE.json":
+        for k, c in PALETTE.items():
+            text = re.sub(r'("%s": )"#\w+"' % k, r'\g<1>"%s"' % c, text)
+    if name.endswith((".toml", ".in")):
+        text = re.sub(r'(?m)^(\s*focused_color\s*=\s*)"#\w+"', r'\g<1>"#6ec8cc"', text)
+        text = re.sub(r'(?m)^(\s*primary\s*=\s*)"#\w+"', r'\g<1>"#6ec8cc"', text)
+    if name in ("look.lua", "init.lua"):
+        text = re.sub(r'(\bactive_border = )"[^"]*"', r'\g<1>"rgba(6ec8ccb3)"', text)
+        text = re.sub(r'(inactive_border = )"[^"]*"', r'\g<1>"rgba(cde1e41f)"', text)
+    return text
+
+for ed in ("kde-cachy", "kde-bazzite", "hyprland"):
+    src, dst = f"app/themes/noirglass-{ed}", f"app/themes/blackice-{ed}"
     shutil.rmtree(dst, ignore_errors=True)
     for root, _, files in os.walk(src):
         for name in files:
@@ -70,6 +86,7 @@ for edition in ("cachy", "bazzite"):
                 shutil.copy2(p, q); continue
             if name != "LICENSE":
                 text = recolour(rename(text))
+                if ed == "hyprland": text = shell(os.path.basename(q), text)
                 if name.endswith(".colors"): text = accents(text)
                 if name.endswith(".kvconfig"):
                     text = re.sub(r"(?m)^(highlight\.color|link\.color)=.*$", r"\1=#6ec8cc", text)
