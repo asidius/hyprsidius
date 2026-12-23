@@ -21,7 +21,7 @@ from PySide6.QtQuickControls2 import QQuickStyle
 from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import QApplication, QFileDialog, QMenu, QSystemTrayIcon
 
-VERSION = "2.6"
+VERSION = "2.7"
 HERE = os.path.dirname(os.path.realpath(__file__))
 QML_MAIN = os.path.join(HERE, "qml", "Main.qml")
 SOCK = "/run/mvpn/mvpn.sock"
@@ -303,7 +303,7 @@ class Backend(QObject):
 
     @Slot()
     def quitAll(self):
-        """Close / Quit: disconnect the VPN, stop mvpn's services, then exit."""
+        """Quit: disconnect the VPN, stop mvpn's services, then exit."""
         if self.quitting:
             return
         self.quitting = True

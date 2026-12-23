@@ -224,10 +224,11 @@ ApplicationWindow {
         appByTarget = m
     }
     onClosing: function (close) {
-        // closing the window quits mvpn completely: VPN off, services stopped
+        // closing the window (Super+Q too) leaves mvpn and the VPN running in the tray; Quit is in the tray menu.
+        // With no tray to come back from, closing quits.
         close.accepted = false
         win.hide()
-        backend.quitAll()
+        if (!backend.trayAvailable()) backend.quitAll()
     }
 
     // ------------------------------------------------------------ components

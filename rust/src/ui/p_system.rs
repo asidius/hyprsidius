@@ -89,10 +89,10 @@ impl Page for Vpn {
         rows.push(buttons("b", bar));
         let good = vec![
             info("g1", "One password prompt", "Installing, updating and removing each ask once. After that the app starts its services itself, with no password.", vec![]),
-            info("g2", "Lockdown", "If lockdown is on, closing mvpn leaves you with no internet until you open it again. That's what lockdown is for.", vec![]),
+            info("g2", "Lockdown", "If lockdown is on, quitting mvpn leaves you with no internet until you open it again. That's what lockdown is for.", vec![]),
             info("g3", "If something goes wrong", &format!("The install log is {}.", TW::MVPN_LOG), vec![]),
         ];
-        vec![sec("mvpn", rows, "Your Mullvad VPN app: log in with your Mullvad account, pick a server, split tunnel per app (Discord outside the VPN, for example), kill switch and lockdown. Closing it turns the VPN and its services off; opening it starts them again.", vec![]),
+        vec![sec("mvpn", rows, "Your Mullvad VPN app: log in with your Mullvad account, pick a server, split tunnel per app (Discord outside the VPN, for example), kill switch and lockdown. Closing the window keeps it in the tray; quitting from the tray turns the VPN and its services off; opening it starts them again.", vec![]),
              sec0("Good to know", good)]
     }
     fn act(&mut self, cx: &mut Cx, rid: &str, value: &Value) -> Option<Value> {
