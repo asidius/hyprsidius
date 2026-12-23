@@ -10,7 +10,7 @@ use crate::tweak_scripts as S;
 use regex::Regex;
 use std::path::{Path, PathBuf};
 
-pub const TWEAKS: [(&str, &str, &str); 8] = [
+pub const TWEAKS: [(&str, &str, &str); 9] = [
     ("repos", "CachyOS repositories", "Adds CachyOS's optimised repos (znver4 on your Ryzen), puts them above Arch and Omarchy's repo, switches on multilib, then updates so packages come from CachyOS builds."),
     ("gaming", "Gaming meta packages", "Steam, your GPU's 32-bit drivers, MangoHud, cachyos-gaming-meta and proton-cachyos-slr."),
     ("scheduler", "Schedulers (sched-ext)", "scx-scheds and scx-tools, plus scx_loader so game-performance can switch to gaming mode."),
@@ -18,7 +18,8 @@ pub const TWEAKS: [(&str, &str, &str); 8] = [
     ("swap", "zram swap, zswap off", "Compressed RAM swap above any swapfile (kept for hibernation), as CachyOS does. Stops swappiness 150 from pushing game memory to disk."),
     ("shader", "12 GB shader cache", "MESA_SHADER_CACHE_MAX_SIZE=12G in ~/.config/environment.d/gaming.conf."),
     ("vrr", "VRR for fullscreen games, no tearing", "misc.vrr = 3 and allow_tearing = false in ~/.config/hypr/looknfeel.lua, matching CachyOS."),
-    ("kernel", "CachyOS kernel (optional)", "linux-cachyos as the default kernel. Off by default: it can't run with Omarchy's Secure Boot, which Fortnite and other EAC games need."),
+    ("kernel", "CachyOS kernel", "linux-cachyos as the default kernel."),
+    ("eac", "Easy Anti-Cheat kernel", "linux-cachyos-eac for Fortnite, as a separate boot entry. Clear the Secure Boot keys in the BIOS (Setup Mode) before running. Needs the Limine boot loader."),
 ];
 pub const SCHED_MODES: [(&str, &str); 2] = [("none", "None: BORE, like stock CachyOS (recommended)"), ("lavd", "scx_lavd all the time (auto power, performance while gaming)")];
 
@@ -28,7 +29,7 @@ fn chmod_x(p: &Path) { use std::os::unix::fs::PermissionsExt; let _ = std::fs::s
 
 fn step(k: &str) -> &'static str {
     match k { "repos" => S::STEP_REPOS, "gaming" => S::STEP_GAMING, "scheduler" => S::STEP_SCHEDULER, "perf" => S::STEP_PERF,
-              "swap" => S::STEP_SWAP, "shader" => S::STEP_SHADER, "kernel" => S::STEP_KERNEL, _ => S::STEP_VRR }
+              "swap" => S::STEP_SWAP, "shader" => S::STEP_SHADER, "kernel" => S::STEP_KERNEL, "eac" => S::STEP_EAC, _ => S::STEP_VRR }
 }
 
 pub fn build_script(selected: &[&str], sched: &str) -> String {
@@ -170,8 +171,9 @@ pub fn newpc_plan(os: &str) -> Vec<&'static str> {
 }
 
 pub fn eac_run(os: &str) -> Option<String> {
+    if os == OMARCHY { return run(&["eac"], "none"); }
     let p = cache().join("eac.sh");
-    let _ = std::fs::write(&p, if os == OMARCHY { S::EAC_OMARCHY } else { S::EAC_CACHY });
+    let _ = std::fs::write(&p, S::EAC_CACHY);
     chmod_x(&p);
     sys::run_in_terminal(&format!("bash {}; echo; read -r -p 'Press Enter to close. ' _", shquote(&p.to_string_lossy())))
 }
@@ -206,7 +208,7 @@ pub fn newpc_script(os: &str, keys: &[&str]) -> String {
         match k {
             "tweaks" => {
                 let p = c.join("omarchy-tweaks.sh");
-                let all: Vec<&str> = TWEAKS.iter().map(|t| t.0).filter(|k| *k != "kernel").collect();
+                let all: Vec<&str> = TWEAKS.iter().map(|t| t.0).collect();
                 let _ = std::fs::write(&p, build_script(&all, "none"));
                 out.push(format!("HS_NO_REBOOT=1 bash {} || warn 'tweaks reported problems (see their summary above)'", shquote(&p.to_string_lossy())));
             }

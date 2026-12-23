@@ -109,10 +109,10 @@ impl Page for Vpn {
 
 // ================================================================ Tweaks
 fn eac_section(os: &str) -> Value {
-    let (title, how) = if os == O::OMARCHY { ("Omarchy Secure Boot", "Uses Omarchy's signed kernel, which Easy Anti-Cheat accepts. linux-cachyos-eac would clash with Omarchy's boot setup, so it isn't used here.") }
+    let (title, how) = if os == O::OMARCHY { ("linux-cachyos-eac", "CachyOS's signed EAC kernel as a separate boot entry, next to your CachyOS kernel. Needs the Limine boot loader.") }
                        else { ("linux-cachyos-eac", "CachyOS's signed EAC kernel and its dependencies, added as a separate boot entry.") };
     sec("Fortnite and Easy Anti-Cheat", vec![info("eac_i", title, how, vec![("actions", json!([actl("eac", "Set up")]))])],
-        "Separate from the one-click setup: it needs steps in your BIOS.", vec![])
+        "Part of the one-click setup. Use this if it stopped for a BIOS step. Don't use Omarchy's own Secure Boot setup: it drops the CachyOS kernel.", vec![])
 }
 
 fn cursor_section() -> Value {
@@ -123,7 +123,7 @@ fn cursor_section() -> Value {
         "Omarchy's default cursor: Adwaita, size 24. Installs it if missing (official repos), sets it for this setup and for GTK apps.", vec![])
 }
 
-const DEFAULT_ON: [&str; 7] = ["repos", "gaming", "scheduler", "perf", "swap", "shader", "vrr"];
+const DEFAULT_ON: [&str; 9] = ["repos", "gaming", "scheduler", "perf", "swap", "shader", "vrr", "kernel", "eac"];
 
 pub struct Tweaks { d: Map<String, Value>, folio_busy: bool }
 impl Tweaks { pub fn new() -> Self { Tweaks { d: Map::new(), folio_busy: false } } }

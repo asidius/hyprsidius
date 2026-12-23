@@ -136,7 +136,7 @@ say "CachyOS kernel"
 secure=$(od -An -t u1 -j4 -N1 /sys/firmware/efi/efivars/SecureBoot-8be4df61-93ca-11d2-aa0d-00e098032b8c 2>/dev/null | tr -d ' ')
 kset=$(command -v omarchy-kernel); kcmd=$(command -v omarchy-boot-cmdline); kbuild=$(command -v omarchy-boot-rebuild)
 if [ "$STOP_PKGS" != 0 ]; then warn "kernel skipped: CachyOS repos aren't ready"
-elif [ "$secure" = 1 ]; then warn "kernel skipped: Secure Boot is on and would refuse it"
+elif [ "$secure" = 1 ] && [ "$("$(command -v omarchy-boot-backend)" 2>/dev/null)" != limine ]; then warn "kernel skipped: Secure Boot is on and only trusts Omarchy's kernel here"
 elif [ -z "$kset" ] || [ -z "$kcmd" ] || [ -z "$kbuild" ]; then warn "kernel skipped: update Omarchy first (omarchy update)"
 elif PAC -S --needed --noconfirm linux-cachyos linux-cachyos-headers; then
   sudo "$kcmd" set hyprsidius-cachyos nowatchdog zswap.enabled=0 || warn "kernel options not set"
@@ -153,6 +153,27 @@ elif PAC -S --needed --noconfirm linux-cachyos linux-cachyos-headers; then
     fi
   fi
 else warn "kernel packages failed"; fi
+"####;
+pub const STEP_EAC: &str = r####"
+say "Easy Anti-Cheat kernel (linux-cachyos-eac)"
+backend=$("$(command -v omarchy-boot-backend)" 2>/dev/null)
+setup_mode=$(od -An -t u1 -j4 -N1 /sys/firmware/efi/efivars/SetupMode-8be4df61-93ca-11d2-aa0d-00e098032b8c 2>/dev/null | tr -d ' ')
+if [ "$STOP_PKGS" != 0 ]; then warn "EAC skipped: CachyOS repos aren't ready"
+elif [ "$backend" != limine ]; then warn "EAC skipped: it needs the Limine boot loader, this PC uses ${backend:-an unknown one}"
+elif ! pacman -Qq linux-cachyos >/dev/null 2>&1; then warn "EAC skipped: tick the CachyOS kernel too"
+elif PAC -S --needed --noconfirm cachyos-settings limine-mkinitcpio-hook && command -v eac-setup >/dev/null; then
+  # EAC rejects unified kernel images, which Omarchy turns on. /etc/default/limine wins over Omarchy's drop-in.
+  sudo cp -n /etc/default/limine /etc/default/limine.pre-eac 2>/dev/null
+  sudo sed -i '/^[[:space:]]*ENABLE_UKI=/d' /etc/default/limine 2>/dev/null
+  printf '\nENABLE_UKI=no\n' | sudo tee -a /etc/default/limine >/dev/null
+  if sudo limine-mkinitcpio; then
+    echo "  eac-setup asks before it touches Secure Boot keys."
+    [ "$setup_mode" = 1 ] || echo "  The BIOS isn't in Setup Mode, so it may stop and tell you to clear the keys first."
+    if sudo env EAC_BOOT_MANAGER=limine OMARCHY_ALLOW_DIRECT_PACMAN=1 eac-setup; then
+      ok "EAC kernel set up; linux-cachyos stays the default"; EAC_DONE=1
+    else warn "EAC setup not finished: follow eac-setup's message above, then press Set up under Fortnite"; fi
+  else warn "boot entries didn't rebuild, so EAC setup wasn't started. Don't reboot before fixing this"; fi
+else warn "EAC packages failed (cachyos-settings 1.4.4 or newer is needed)"; fi
 "####;
 pub const TAIL: &str = r####"
 say "Check"
@@ -173,7 +194,12 @@ if [ "${HS_NO_REBOOT:-0}" != 1 ]; then
   echo
   echo "One reboot applies everything."
   if [ ${#FAILS[@]} -eq 0 ]; then
-    read -r -p "Reboot now? [y/N] " a; [[ "$a" == [yY]* ]] && systemctl reboot
+    if [ "${EAC_DONE:-0}" = 1 ] && [ "$(od -An -t u1 -j4 -N1 /sys/firmware/efi/efivars/SecureBoot-8be4df61-93ca-11d2-aa0d-00e098032b8c 2>/dev/null | tr -d ' ')" != 1 ]; then
+      echo "Turn Secure Boot ON in the BIOS. Fortnite: run 'sudo eac-setup boot' (or 'Reboot into Easy Anti-Cheat' in the app menu)."
+      read -r -p "Reboot into the BIOS now? [y/N] " a; [[ "$a" == [yY]* ]] && systemctl reboot --firmware-setup
+    else
+      read -r -p "Reboot now? [y/N] " a; [[ "$a" == [yY]* ]] && systemctl reboot
+    fi
   else echo "Fix the items above first, then reboot."; fi
 fi
 "####;
@@ -202,6 +228,7 @@ if pacman -Qq linux-cachyos >/dev/null 2>&1; then
     b=$(command -v omarchy-boot-rebuild); [ -n "$b" ] && sudo "$b"
   else warn "couldn't switch to linux-omarchy, so the CachyOS kernel was kept"; fi
 else ok "not installed"; fi
+pacman -Qq linux-cachyos-eac >/dev/null 2>&1 && warn "the EAC kernel and Secure Boot keys are left in place. If Omarchy won't boot, turn Secure Boot off in the BIOS"
 
 say "Scheduler"
 sudo systemctl disable --now scx_loader.service >/dev/null 2>&1 && ok "scx_loader off (back to BORE)"
@@ -246,28 +273,6 @@ pub const UNDO_TAIL: &str = r####"
 echo
 echo "Installed packages (cachyos-settings, gaming-meta, ...) stay; remove them with pacman if you want."
 echo "Reboot to finish. Log: $LOG"
-"####;
-/// Omarchy: its own signed kernel is what Easy Anti-Cheat accepts, so only clear the way and hand over.
-pub const EAC_OMARCHY: &str = r####"#!/usr/bin/env bash
-set -uo pipefail
-sb=$(command -v omarchy-security-secure-boot)
-[ -n "$sb" ] || { echo "Update Omarchy to 4.6 or newer first (omarchy update)."; exit 1; }
-echo "Fortnite on Omarchy needs Omarchy's Secure Boot and its own kernel."
-echo "  - Turn on TPM and IOMMU in the BIOS."
-echo "  - Older installs move to systemd-boot: one-way, and old snapshots are deleted."
-echo "  - MSI: Security > Secure Boot > Custom > Key Management > Delete All Secure Boot Variables."
-echo "  - Suspend BitLocker first if you dual boot Windows. Hibernation stops working."
-read -r -p "Continue? [y/N] " a; [[ "$a" == [yY]* ]] || exit 0
-if pacman -Qq linux-cachyos >/dev/null 2>&1; then
-  echo "The CachyOS kernel isn't signed for Secure Boot, so it has to go."
-  read -r -p "Remove it and use linux-omarchy? [y/N] " a; [[ "$a" == [yY]* ]] || exit 0
-  sudo "$(command -v omarchy-kernel)" set linux-omarchy || exit 1
-  sudo env OMARCHY_ALLOW_DIRECT_PACMAN=1 pacman -R --noconfirm linux-cachyos linux-cachyos-headers || exit 1
-  sudo "$(command -v omarchy-boot-cmdline)" unset hyprsidius-cachyos
-  sudo "$(command -v omarchy-boot-rebuild)" || exit 1
-fi
-"$sb"
-echo; echo "Then install Epic Games from Omarchy's menu: Install > Gaming > Epic Games."
 "####;
 /// CachyOS: the official eac-setup from cachyos-settings installs linux-cachyos-eac and everything it needs.
 pub const EAC_CACHY: &str = r####"#!/usr/bin/env bash
