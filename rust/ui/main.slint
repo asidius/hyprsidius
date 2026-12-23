@@ -368,7 +368,7 @@ component RowItem inherits Rectangle {
         animate background { duration: 300ms; }
     }
     if root.panel-row && ((ha.has-hover && root.clickable) || root.rd.tone == "warn"): Rectangle {
-        x: 1px; width: 2px; height: parent.height - 24px; y: 12px; border-radius: 1px; background: root.rd.tone == "warn" ? T.warn : T.accent;
+        x: 4px; width: parent.width - 8px; y: 4px; height: parent.height - 8px; border-radius: 8px; background: root.rd.tone == "warn" ? T.warn.transparentize(0.94) : T.accent.transparentize(0.95);
     }
     if root.panel-row && root.indent > 0: Rectangle { x: 24px; width: 1px; background: T.line; }
     ha := TouchArea { enabled: root.panel-row; mouse-cursor: root.clickable ? pointer : default; clicked => { root.click(); } }

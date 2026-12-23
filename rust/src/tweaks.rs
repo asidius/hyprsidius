@@ -451,6 +451,22 @@ pub fn mvpn_installed() -> Option<String> { mvpn_version(&Path::new(MVPN_LIB).jo
 pub fn mvpn_update_available() -> bool {
     matches!((mvpn_installed(), mvpn_bundled()), (Some(i), Some(b)) if crate::misc::vtuple(&b) > crate::misc::vtuple(&i))
 }
+/// Log the official app out (frees its device slot), lift its blocking and uninstall it. Leaves mullvad-browser alone.
+const REMOVE_OFFICIAL: &str = r#"mullvad lockdown-mode set off 2>/dev/null; mullvad disconnect 2>/dev/null; mullvad account logout 2>/dev/null
+systemctl disable --now mullvad-daemon mullvad-early-boot-blocking 2>/dev/null
+pkgs=$(pacman -Qq | grep -E '^mullvad-(vpn|daemon)' || true)
+[ -n "$pkgs" ] && pacman -Rns --noconfirm $pkgs
+! systemctl is-active -q mullvad-daemon"#;
+
+pub fn remove_official_mullvad() -> (bool, String) {
+    let code = std::process::Command::new("pkexec").args(["/bin/bash", "-c", REMOVE_OFFICIAL]).status().map(|s| s.code().unwrap_or(1)).unwrap_or(1);
+    match code {
+        0 => (true, "Official Mullvad app removed. You can install mvpn now".into()),
+        126 | 127 => (false, "Cancelled".into()),
+        _ => (false, "Couldn't remove the official Mullvad app".into()),
+    }
+}
+
 pub fn official_mullvad_running() -> bool { sys::run_ok(&["systemctl", "is-active", "-q", "mullvad-daemon"]) }
 fn mvpn_running() -> bool { sys::run_ok(&["pgrep", "-f", &format!("{}/mvpn-gui.py", MVPN_LIB)]) }
 

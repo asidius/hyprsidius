@@ -81,11 +81,11 @@ impl Page for Vpn {
         let mut rows = vec![info("st", if inst.is_some() { "Installed" } else { "Not installed" }, self.busy.as_deref().unwrap_or(&sub),
                                  vec![("icon", json!("network-vpn-symbolic")), ("busy", json!(busy))])];
         if TW::official_mullvad_running() {
-            rows.push(note("off", "The official Mullvad app is running", "mvpn and the official app can't both control the network. Remove the official app first.", true, None));
+            rows.push(note("off", "The official Mullvad app is running", "mvpn and the official app can't both control the network.", true, Some(vec![actp("unofficial", "Remove official app")])));
         }
         let bar = if inst.is_some() {
             vec![bie("remove", "Remove", Some("danger"), !busy), bie("install", &if upd { format!("Update to {}", bund) } else { "Reinstall".into() }, None, !busy), bi("open", "Open mvpn", Some("primary"))]
-        } else { vec![bie("install", "Install mvpn", Some("primary"), !busy)] };
+        } else { vec![bie("install", "Install mvpn", Some("primary"), !busy && !TW::official_mullvad_running())] };
         rows.push(buttons("b", bar));
         let good = vec![
             info("g1", "One password prompt", "Installing, updating and removing each ask once. After that the app starts its services itself, with no password.", vec![]),
@@ -98,6 +98,7 @@ impl Page for Vpn {
     fn act(&mut self, cx: &mut Cx, rid: &str, value: &Value) -> Option<Value> {
         Some(match rid {
             "install" => self.run(cx, TW::mvpn_install, "Installing… enter your password when asked"),
+            "unofficial" => self.run(cx, TW::remove_official_mullvad, "Removing the official app… enter your password when asked"),
             "open" => toast_quiet(if TW::mvpn_open() { "Opening mvpn" } else { "mvpn isn't installed" }),
             "remove" => if !yes(value) {
                 confirm("remove", "Remove mvpn?", "Disconnects the VPN, turns lockdown off, removes this PC from your Mullvad account and deletes mvpn.", Confirm { ok: "Remove", danger: true, value: json!("yes"), ..Default::default() })
