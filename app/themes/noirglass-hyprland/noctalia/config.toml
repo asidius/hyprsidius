@@ -78,7 +78,7 @@ directory           = "@WALLDIR@"
 [wallpaper.default]
 path = "@WALLPAPER@"
 
-# ── Bar: floating black glass strip ──────────────────────────────────────────
+# ── Bar: black glass strip, flush with the screen edges ──────────────────────────────────────────
 [bar]
 order = ["main"]
 
@@ -89,11 +89,11 @@ thickness          = 32
 background_opacity = 0.42
 compositor_blur    = true
 border             = "outline_variant"
-border_width       = 1.0
-shadow             = true
-radius             = 12
-margin_edge        = 8
-margin_ends        = 8
+border_width = 0
+shadow = false
+radius = 0
+margin_edge = 0
+margin_ends = 0
 padding            = 12
 widget_spacing     = 12
 font_weight        = 500
@@ -123,7 +123,7 @@ occupied_color = "#5c5c62"
 empty_color = "#3e3e43"
 change_color_on_hover = false
 
-# ── Dock: floating, magnifying, running dots ─────────────────────────────────
+# ── Dock: shows on empty workspaces, else when the mouse reaches the bottom ─────────────────────────────────
 [dock]
 enabled             = true
 position            = "bottom"
@@ -140,8 +140,8 @@ shadow              = true
 radius              = 10
 margin_edge         = 4
 show_running        = true
-auto_hide           = false
-reserve_space       = true
+auto_hide = false
+reserve_space = false
 magnification       = true
 magnification_scale = 1.15
 active_scale        = 1.0
@@ -150,6 +150,7 @@ inactive_opacity    = 0.9
 show_instance_count = true
 show_dots           = true
 pinned              = ["dev.noctalia.luciole", "kitty", "firefox", "discord", "steam", "spotify-launcher"]
+smart_auto_hide = true
 
 # ── Notifications / OSD: same glass ──────────────────────────────────────────
 [notification]

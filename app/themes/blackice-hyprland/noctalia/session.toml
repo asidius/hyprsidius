@@ -1,9 +1,9 @@
 # Black ICE - Noctalia settings for Hyprland (~/.config/noctalia/zz-blackice.toml, merged after config.toml)
 # Hyprland has ext-session-lock, so Noctalia's own lock screen and idle handling are used.
 
-# Tiling: the dock reserves its own strip so windows never sit under it
+# The dock takes no space from windows
 [dock]
-reserve_space = true
+reserve_space = false
 icon_size           = 24
 main_axis_padding   = 7
 cross_axis_padding  = 4
@@ -14,6 +14,9 @@ magnification_scale = 1.15
 
 # Hyprland blurs the whole layer surface except pixels under ignore_alpha (0.25 in the layer rule);
 # shadows stay below that so they are not blurred into a halo
+auto_hide = false
+smart_auto_hide = true
+
 [shell.shadow]
 alpha = 0.22
 
