@@ -1,4 +1,4 @@
-//! Bash scripts for the Tweaks page, the same text as the Python version (generated from it once).
+//! Bash scripts for the Tweaks page.
 
 pub const HEAD: &str = r####"#!/usr/bin/env bash
 # Hyprsidius: CachyOS performance stack on Omarchy.
@@ -6,21 +6,34 @@ set -uo pipefail
 LOG="$HOME/.cache/hyprsidius/tweaks-$(date +%Y%m%d-%H%M%S).log"
 mkdir -p "$(dirname "$LOG")"
 exec > >(tee -a "$LOG") 2>&1
-FAILS=()
+FAILS=(); NOTES=()
 say(){ printf '\n\033[1;97m:: %s\033[0m\n' "$*"; }
 ok(){ printf '\033[1;32m  ok\033[0m %s\n' "$*"; }
 warn(){ printf '\033[1;33m  !!\033[0m %s\n' "$*"; FAILS+=("$*"); }
+note(){ printf '  -- %s\n' "$*"; NOTES+=("$*"); }   # worth knowing, but nothing failed
 # Omarchy blocks "pacman -Syu" style commands unless this is set
 PAC(){ sudo env OMARCHY_ALLOW_DIRECT_PACMAN=1 pacman "$@"; }
 has(){ pacman -Qq "$1" >/dev/null 2>&1; }
 inrepo(){ pacman -Si "$1" >/dev/null 2>&1; }
 # answers pacman's questions with "yes" (a limited supply, so an unexpected menu can't loop forever)
 answer_yes(){ yes 2>/dev/null | head -n 400 | "$@"; local rc=${PIPESTATUS[2]}; return "$rc"; }
+efi_on(){ [ "$(od -An -t u1 -j4 -N1 "/sys/firmware/efi/efivars/$1-8be4df61-93ca-11d2-aa0d-00e098032b8c" 2>/dev/null | tr -d ' ')" = 1 ]; }
+boot_backend(){ omarchy-boot-backend 2>/dev/null; }
+# The firmware may start one of Omarchy's own images directly, skipping the Limine menu
+limine_first(){
+  local lim order rest
+  [ "$(boot_backend)" = limine ] || return 0
+  lim=$(efibootmgr | sed -n 's/^Boot\([0-9A-F]\{4\}\)\*\? *Limine.*/\1/p' | head -1)
+  order=$(efibootmgr | sed -n 's/^BootOrder: //p')
+  { [ -n "$lim" ] && [ "${order%%,*}" != "$lim" ]; } || return 0
+  rest=$(printf '%s' "$order" | tr , '\n' | grep -v "^$lim$" | paste -sd,)
+  if sudo efibootmgr -q --bootorder "$lim${rest:+,$rest}"; then ok "Limine is first in the firmware boot order"; else warn "set Limine first in your BIOS boot order"; fi
+}
 
 echo "Hyprsidius tweaks for Omarchy. Enter your password once; the rest runs on its own."
 echo "Log: $LOG"
 sudo -v || { echo "No password given. Nothing was changed."; exit 1; }
-( while kill -0 $$ 2>/dev/null; do sudo -n true 2>/dev/null; sleep 45; done ) &
+( while kill -0 $$ 2>/dev/null; do sudo -n true 2>/dev/null; sleep 45; done ) >/dev/null 2>&1 &
 
 if [ ! -f /etc/pacman.conf ] || ! command -v pacman >/dev/null; then echo "This isn't an Arch/Omarchy system."; exit 1; fi
 free_g=$(df --output=avail -BG / | tail -1 | tr -dc 0-9)
@@ -51,7 +64,7 @@ else
   rm -rf "$tmp"
 fi
 if [ "$STOP_PKGS" = 0 ]; then
-  say "Repo order: CachyOS first, multilib on, Omarchy's repo last"
+  say "Repo order: CachyOS first, then Omarchy, then Arch, multilib on"
   sudo "$HS_BIN" --pacman-order /etc/pacman.conf || warn "could not reorder /etc/pacman.conf"
   say "Updating to CachyOS builds (large download)"
   if answer_yes PAC -Syu --overwrite '/usr/share/omarchy/*'; then ok "system updated"; else warn "update stopped; run 'omarchy update' to see why"; STOP_PKGS=1; fi
@@ -61,6 +74,11 @@ if [ "$STOP_PKGS" = 0 ]; then
 fi
 "####;
 pub const STEP_GAMING: &str = r####"
+# drivers first, so pacman never has to guess a Vulkan driver
+say "Steam, graphics drivers, MangoHud"
+if grep -q '^\[multilib\]' /etc/pacman.conf; then
+  PAC -S --needed --noconfirm "${HS_GAME_PKGS[@]}" && ok "${HS_GAME_PKGS[*]}" || warn "Steam packages failed"
+else warn "multilib is off: tick CachyOS repositories and run again"; fi
 if [ "$STOP_PKGS" = 0 ]; then
   say "Gaming packages"
   pk=(cachyos-gaming-meta)
@@ -69,10 +87,6 @@ if [ "$STOP_PKGS" = 0 ]; then
     PAC -S --needed --noconfirm "${pk[@]}" && ok "${pk[*]}" || warn "gaming packages failed"
   else warn "cachyos-gaming-meta not found (are the CachyOS repos added?)"; fi
 fi
-say "Steam, graphics drivers, MangoHud"
-if grep -q '^\[multilib\]' /etc/pacman.conf; then
-  PAC -S --needed --noconfirm "${HS_GAME_PKGS[@]}" && ok "${HS_GAME_PKGS[*]}" || warn "Steam packages failed"
-else warn "multilib is off: tick CachyOS repositories and run again"; fi
 "####;
 pub const STEP_SCHEDULER: &str = r####"
 if [ "$STOP_PKGS" = 0 ]; then
@@ -131,48 +145,72 @@ elif [ -d "$HOME/.config/hypr" ]; then
   ok "vrr 3, no tearing (Hyprland reloads on save)"
 else warn "no ~/.config/hypr folder"; fi
 "####;
+/// Used when the repos step isn't ticked: never install a kernel against stale package lists.
+pub const SYNC: &str = r####"
+if [ "$STOP_PKGS" = 0 ]; then
+  say "System update (a kernel needs current packages)"
+  if answer_yes PAC -Syu --overwrite '/usr/share/omarchy/*'; then ok "system updated"; else warn "update stopped; run 'omarchy update' to see why"; STOP_PKGS=1; fi
+fi
+"####;
 pub const STEP_KERNEL: &str = r####"
 say "CachyOS kernel"
-secure=$(od -An -t u1 -j4 -N1 /sys/firmware/efi/efivars/SecureBoot-8be4df61-93ca-11d2-aa0d-00e098032b8c 2>/dev/null | tr -d ' ')
 kset=$(command -v omarchy-kernel); kcmd=$(command -v omarchy-boot-cmdline); kbuild=$(command -v omarchy-boot-rebuild)
 if [ "$STOP_PKGS" != 0 ]; then warn "kernel skipped: CachyOS repos aren't ready"
-elif [ "$secure" = 1 ] && [ "$("$(command -v omarchy-boot-backend)" 2>/dev/null)" != limine ]; then warn "kernel skipped: Secure Boot is on and only trusts Omarchy's kernel here"
+elif efi_on SecureBoot && [ "$(boot_backend)" != limine ]; then warn "kernel skipped: Secure Boot is on and only trusts Omarchy's kernel here"
 elif [ -z "$kset" ] || [ -z "$kcmd" ] || [ -z "$kbuild" ]; then warn "kernel skipped: update Omarchy first (omarchy update)"
 elif PAC -S --needed --noconfirm linux-cachyos linux-cachyos-headers; then
   sudo "$kcmd" set hyprsidius-cachyos nowatchdog zswap.enabled=0 || warn "kernel options not set"
   sudo "$kbuild" || warn "boot image rebuild reported a problem"
   if sudo "$kset" set linux-cachyos; then ok "linux-cachyos is the default (Omarchy's kernel stays in the boot menu)"
   else warn "couldn't make linux-cachyos the default"; fi
-  # Older installs: the firmware may start Omarchy's kernel directly, skipping the Limine menu
-  if command -v limine >/dev/null && [ "$("$(command -v omarchy-boot-backend)" 2>/dev/null)" = limine ]; then
-    lim=$(efibootmgr | sed -n 's/^Boot\([0-9A-F]\{4\}\)\*\? *Limine.*/\1/p' | head -1)
-    order=$(efibootmgr | sed -n 's/^BootOrder: //p')
-    if [ -n "$lim" ] && [ "${order%%,*}" != "$lim" ]; then
-      rest=$(printf '%s' "$order" | tr , '\n' | grep -v "^$lim$" | paste -sd,)
-      sudo efibootmgr -q --bootorder "$lim,$rest" && ok "Limine is first in the firmware boot order" || warn "set Limine first in your BIOS"
-    fi
-  fi
+  limine_first
 else warn "kernel packages failed"; fi
+"####;
+/// Runs before anything else: Setup Mode has to be on first, or the EAC step would cost a second run.
+pub const EAC_PRE: &str = r####"
+say "Easy Anti-Cheat: checking the BIOS settings first"
+EAC_SKIP=""; todo=()
+if [ "$(boot_backend)" != limine ]; then
+  EAC_SKIP="Easy Anti-Cheat kernel skipped: it needs the Limine boot loader, this PC uses $(boot_backend || echo another one)"
+elif grep -q '\.snapshots' /proc/cmdline; then EAC_SKIP="Easy Anti-Cheat kernel skipped: this is a snapshot, start your normal system first"
+else
+  [ "$(cat /sys/class/tpm/tpm0/tpm_version_major 2>/dev/null)" = 2 ] || todo+=("Turn on TPM 2.0 (AMD fTPM / Intel PTT)")
+  { compgen -G '/sys/firmware/acpi/tables/IVRS*' || compgen -G '/sys/firmware/acpi/tables/DMAR*'; } >/dev/null || todo+=("Turn on IOMMU (AMD-Vi / VT-d)")
+  if ! efi_on SetupMode && ! sudo test -f /var/lib/sbctl/keys/KEK/KEK.key; then
+    todo+=("Turn Secure Boot off and delete its keys, so it is in Setup Mode (Windows with BitLocker: save your recovery key first)")
+  fi
+  if [ ${#todo[@]} -gt 0 ]; then
+    echo "  Fortnite's kernel needs these BIOS settings before it can be set up:"
+    printf '    - %s\n' "${todo[@]}"
+    read -r -p "  Reboot into the BIOS now and run this again afterwards? N carries on without it. [y/N] " a
+    if [[ "$a" == [yY]* ]]; then systemctl reboot --firmware-setup && exit 0; warn "couldn't reboot into the BIOS"; fi
+    EAC_SKIP="Easy Anti-Cheat kernel skipped: change the BIOS settings listed at the start, then press Set up under Fortnite"
+  else ok "ready. Near the end it asks before it adds its Secure Boot keys"; fi
+fi
+[ -z "$EAC_SKIP" ] || echo "  $EAC_SKIP"
 "####;
 pub const STEP_EAC: &str = r####"
 say "Easy Anti-Cheat kernel (linux-cachyos-eac)"
-backend=$("$(command -v omarchy-boot-backend)" 2>/dev/null)
-setup_mode=$(od -An -t u1 -j4 -N1 /sys/firmware/efi/efivars/SetupMode-8be4df61-93ca-11d2-aa0d-00e098032b8c 2>/dev/null | tr -d ' ')
-if [ "$STOP_PKGS" != 0 ]; then warn "EAC skipped: CachyOS repos aren't ready"
-elif [ "$backend" != limine ]; then warn "EAC skipped: it needs the Limine boot loader, this PC uses ${backend:-an unknown one}"
-elif ! pacman -Qq linux-cachyos >/dev/null 2>&1; then warn "EAC skipped: tick the CachyOS kernel too"
-elif PAC -S --needed --noconfirm cachyos-settings limine-mkinitcpio-hook && command -v eac-setup >/dev/null; then
-  # EAC rejects unified kernel images, which Omarchy turns on. /etc/default/limine wins over Omarchy's drop-in.
-  sudo cp -n /etc/default/limine /etc/default/limine.pre-eac 2>/dev/null
-  sudo sed -i '/^[[:space:]]*ENABLE_UKI=/d' /etc/default/limine 2>/dev/null
-  printf '\nENABLE_UKI=no\n' | sudo tee -a /etc/default/limine >/dev/null
-  if sudo limine-mkinitcpio; then
-    echo "  eac-setup asks before it touches Secure Boot keys."
-    [ "$setup_mode" = 1 ] || echo "  The BIOS isn't in Setup Mode, so it may stop and tell you to clear the keys first."
-    if sudo env EAC_BOOT_MANAGER=limine OMARCHY_ALLOW_DIRECT_PACMAN=1 eac-setup; then
-      ok "EAC kernel set up; linux-cachyos stays the default"; EAC_DONE=1
-    else warn "EAC setup not finished: follow eac-setup's message above, then press Set up under Fortnite"; fi
-  else warn "boot entries didn't rebuild, so EAC setup wasn't started. Don't reboot before fixing this"; fi
+uki=/etc/limine-entry-tool.d/zz-hyprsidius-eac.conf
+esp=$(sudo bootctl --print-esp-path 2>/dev/null); esp=${esp:-/boot}
+free_m=$(sudo df --output=avail -BM "$esp" 2>/dev/null | tail -1 | tr -dc 0-9)
+if [ -n "$EAC_SKIP" ]; then note "$EAC_SKIP"
+elif [ "$STOP_PKGS" != 0 ]; then warn "EAC skipped: CachyOS repos aren't ready"
+elif [ "${free_m:-0}" -lt 600 ]; then warn "EAC skipped: only ${free_m:-0} MiB free on $esp, it needs about 600"
+elif PAC -S --needed --noconfirm cachyos-settings limine-mkinitcpio-hook sbctl sbsigntools tpm2-tools efibootmgr cachyos-eac-signing-key && command -v eac-setup >/dev/null; then
+  # EAC rejects unified kernel images, which Omarchy turns on. Same kind of override Omarchy ships for the DGX Spark.
+  sudo touch /etc/default/limine
+  sudo sed -i '/^[[:space:]]*ENABLE_UKI[[:space:]]*=/d' /etc/default/limine
+  printf '# hyprsidius-tweaks: Easy Anti-Cheat does not accept unified kernel images\nENABLE_UKI=no\n' | sudo tee "$uki" >/dev/null
+  if sudo "$(command -v omarchy-boot-rebuild)" && sudo sh -c 'ls "$1/$(cat /etc/machine-id)"/*/vmlinuz' _ "$esp" >/dev/null 2>&1; then
+    limine_first
+    if sudo env EAC_BOOT_MANAGER=limine OMARCHY_ALLOW_DIRECT_PACMAN=1 eac-setup; then ok "EAC kernel set up, your default kernel is unchanged"; EAC_DONE=1
+    else warn "EAC setup not finished: follow its message above, then press Set up under Fortnite"; fi
+  else
+    sudo rm -f "$uki"
+    if sudo "$(command -v omarchy-boot-rebuild)"; then warn "EAC skipped: the boot entries didn't rebuild, so they were put back as they were"
+    else warn "the boot entries didn't rebuild. DON'T REBOOT: run 'sudo omarchy-boot-rebuild' and check its message"; fi
+  fi
 else warn "EAC packages failed (cachyos-settings 1.4.4 or newer is needed)"; fi
 "####;
 pub const TAIL: &str = r####"
@@ -189,22 +227,29 @@ echo "Steam launch option for each game (sets performance mode while it runs):"
 echo "    game-performance %command%"
 if [ ${#FAILS[@]} -eq 0 ]; then printf '\n\033[1;32mAll done.\033[0m\n'
 else printf '\n\033[1;33m%d step(s) need a look:\033[0m\n' "${#FAILS[@]}"; printf '  - %s\n' "${FAILS[@]}"; fi
+[ ${#NOTES[@]} -eq 0 ] || { printf '\nSkipped:\n'; printf '  - %s\n' "${NOTES[@]}"; }
 echo "Log: $LOG"
+bios=0
+if [ "${EAC_DONE:-0}" = 1 ] && ! efi_on SecureBoot; then
+  bios=1
+  echo
+  echo "Last step for Fortnite: turn Secure Boot ON in the BIOS. Don't restore the factory keys."
+  grep -qi micro-star /sys/class/dmi/id/board_vendor 2>/dev/null && echo "MSI board: set Image Execution Policy to Deny Execute for every device type."
+fi
+[ "${EAC_DONE:-0}" = 1 ] && echo "To play: 'Reboot into Easy Anti-Cheat' in the app menu, or 'sudo eac-setup boot'. A normal reboot goes back to your default kernel."
 if [ "${HS_NO_REBOOT:-0}" != 1 ]; then
   echo
-  echo "One reboot applies everything."
-  if [ ${#FAILS[@]} -eq 0 ]; then
-    if [ "${EAC_DONE:-0}" = 1 ] && [ "$(od -An -t u1 -j4 -N1 /sys/firmware/efi/efivars/SecureBoot-8be4df61-93ca-11d2-aa0d-00e098032b8c 2>/dev/null | tr -d ' ')" != 1 ]; then
-      echo "Turn Secure Boot ON in the BIOS. Fortnite: run 'sudo eac-setup boot' (or 'Reboot into Easy Anti-Cheat' in the app menu)."
-      read -r -p "Reboot into the BIOS now? [y/N] " a; [[ "$a" == [yY]* ]] && systemctl reboot --firmware-setup
-    else
-      read -r -p "Reboot now? [y/N] " a; [[ "$a" == [yY]* ]] && systemctl reboot
-    fi
-  else echo "Fix the items above first, then reboot."; fi
+  if [ ${#FAILS[@]} -ne 0 ]; then echo "Fix the items above first, then reboot once."
+  elif [ "$bios" = 1 ]; then
+    read -r -p "One reboot applies everything. Reboot into the BIOS now? [y/N] " a; [[ "$a" == [yY]* ]] && systemctl reboot --firmware-setup
+  else
+    read -r -p "One reboot applies everything. Reboot now? [y/N] " a; [[ "$a" == [yY]* ]] && systemctl reboot
+  fi
 fi
+[ ${#FAILS[@]} -eq 0 ]
 "####;
 pub const UNDO: &str = r####"#!/usr/bin/env bash
-# Hyprsidius: undo the Omarchy tweaks (the guide's rollback, without kernel steps).
+# Hyprsidius: undo the Omarchy tweaks (the guide's rollback).
 set -uo pipefail
 LOG="$HOME/.cache/hyprsidius/tweaks-undo-$(date +%Y%m%d-%H%M%S).log"
 mkdir -p "$(dirname "$LOG")"
@@ -216,19 +261,28 @@ PAC(){ sudo env OMARCHY_ALLOW_DIRECT_PACMAN=1 pacman "$@"; }
 answer_yes(){ yes 2>/dev/null | head -n 400 | "$@"; local rc=${PIPESTATUS[2]}; return "$rc"; }
 echo "Undo Hyprsidius tweaks. Enter your password once."
 sudo -v || { echo "No password given. Nothing was changed."; exit 1; }
-( while kill -0 $$ 2>/dev/null; do sudo -n true 2>/dev/null; sleep 45; done ) &
+( while kill -0 $$ 2>/dev/null; do sudo -n true 2>/dev/null; sleep 45; done ) >/dev/null 2>&1 &
 command -v snapper >/dev/null && sudo snapper -c root create -d "hyprsidius before undo $(date +%F)" >/dev/null && ok "snapshot made"
 
 say "CachyOS kernel"
+rebuild=0
 if pacman -Qq linux-cachyos >/dev/null 2>&1; then
+  back=""; for k in linux-omarchy linux; do pacman -Qq "$k" >/dev/null 2>&1 && { back=$k; break; }; done
   kset=$(command -v omarchy-kernel)
-  if [ -n "$kset" ] && sudo "$kset" set linux-omarchy; then
-    sudo env OMARCHY_ALLOW_DIRECT_PACMAN=1 pacman -R --noconfirm linux-cachyos linux-cachyos-headers && ok "removed, linux-omarchy is the default"
+  if [ -n "$kset" ] && [ -n "$back" ] && sudo "$kset" set "$back"; then
+    pk=(linux-cachyos); pacman -Qq linux-cachyos-headers >/dev/null 2>&1 && pk+=(linux-cachyos-headers)
+    PAC -R --noconfirm "${pk[@]}" && ok "removed, $back is the default" || warn "couldn't remove linux-cachyos ($back is the default)"
     c=$(command -v omarchy-boot-cmdline); [ -n "$c" ] && sudo "$c" unset hyprsidius-cachyos
-    b=$(command -v omarchy-boot-rebuild); [ -n "$b" ] && sudo "$b"
-  else warn "couldn't switch to linux-omarchy, so the CachyOS kernel was kept"; fi
+    rebuild=1
+  else warn "couldn't switch to Omarchy's kernel, so the CachyOS kernel was kept"; fi
 else ok "not installed"; fi
-pacman -Qq linux-cachyos-eac >/dev/null 2>&1 && warn "the EAC kernel and Secure Boot keys are left in place. If Omarchy won't boot, turn Secure Boot off in the BIOS"
+if pacman -Qq linux-cachyos-eac >/dev/null 2>&1; then
+  warn "the EAC kernel and its Secure Boot keys are left in place"
+elif [ -f /etc/limine-entry-tool.d/zz-hyprsidius-eac.conf ]; then
+  sudo rm -f /etc/limine-entry-tool.d/zz-hyprsidius-eac.conf && ok "boot images back to Omarchy's format"; rebuild=1
+fi
+b=$(command -v omarchy-boot-rebuild)
+if [ "$rebuild" = 1 ] && [ -n "$b" ]; then sudo "$b" || warn "the boot entries didn't rebuild. Don't reboot before 'sudo omarchy-boot-rebuild' works"; fi
 
 say "Scheduler"
 sudo systemctl disable --now scx_loader.service >/dev/null 2>&1 && ok "scx_loader off (back to BORE)"

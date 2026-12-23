@@ -112,7 +112,8 @@ fn eac_section(os: &str) -> Value {
     let (title, how) = if os == O::OMARCHY { ("linux-cachyos-eac", "CachyOS's signed EAC kernel as a separate boot entry, next to your CachyOS kernel. Needs the Limine boot loader.") }
                        else { ("linux-cachyos-eac", "CachyOS's signed EAC kernel and its dependencies, added as a separate boot entry.") };
     sec("Fortnite and Easy Anti-Cheat", vec![info("eac_i", title, how, vec![("actions", json!([actl("eac", "Set up")]))])],
-        "Part of the one-click setup. Use this if it stopped for a BIOS step. Don't use Omarchy's own Secure Boot setup: it drops the CachyOS kernel.", vec![])
+        if os == O::OMARCHY { "Part of the one-click setup. Use this if it was skipped for a BIOS setting. Don't use Omarchy's own Secure Boot setup with it: that drops the CachyOS kernel." }
+        else { "It asks before it changes Secure Boot keys. Your normal kernel stays the default." }, vec![])
 }
 
 fn cursor_section() -> Value {

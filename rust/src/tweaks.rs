@@ -19,7 +19,7 @@ pub const TWEAKS: [(&str, &str, &str); 9] = [
     ("shader", "12 GB shader cache", "MESA_SHADER_CACHE_MAX_SIZE=12G in ~/.config/environment.d/gaming.conf."),
     ("vrr", "VRR for fullscreen games, no tearing", "misc.vrr = 3 and allow_tearing = false in ~/.config/hypr/looknfeel.lua, matching CachyOS."),
     ("kernel", "CachyOS kernel", "linux-cachyos as the default kernel."),
-    ("eac", "Easy Anti-Cheat kernel", "linux-cachyos-eac for Fortnite, as a separate boot entry. Clear the Secure Boot keys in the BIOS (Setup Mode) before running. Needs the Limine boot loader."),
+    ("eac", "Easy Anti-Cheat kernel", "linux-cachyos-eac for Fortnite, as a separate boot entry. Checks your BIOS settings first and tells you what to change. Needs the Limine boot loader; skipped on others."),
 ];
 pub const SCHED_MODES: [(&str, &str); 2] = [("none", "None: BORE, like stock CachyOS (recommended)"), ("lavd", "scx_lavd all the time (auto power, performance while gaming)")];
 
@@ -40,6 +40,8 @@ pub fn build_script(selected: &[&str], sched: &str) -> String {
     if !sel.contains(&"repos") {
         out.push(r#"grep -q '^\[cachyos' /etc/pacman.conf || { echo "CachyOS repos aren't added: package steps skipped."; STOP_PKGS=1; }"#.into());
     }
+    if sel.contains(&"eac") { out.push(S::EAC_PRE.into()); }
+    if !sel.contains(&"repos") && (sel.contains(&"kernel") || sel.contains(&"eac")) { out.push(S::SYNC.into()); }
     out.extend(sel.iter().map(|k| step(k).to_string()));
     out.push(S::TAIL.into());
     out.join("\n")
@@ -111,6 +113,35 @@ pub fn strip_vrr(path: &str) -> i32 {
     let Ok(t) = std::fs::read_to_string(path) else { return 1 };
     let re = Regex::new(r"(?s)\n*-- hyprsidius-tweaks-vrr:.*?\n\}\)\n").unwrap();
     if std::fs::write(path, re.replace_all(&t, "\n").into_owned()).is_ok() { 0 } else { 1 }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn bash_ok(s: &str) {
+        let p = std::env::temp_dir().join(format!("hs-test-{}-{}.sh", std::process::id(), s.len()));
+        std::fs::write(&p, s).unwrap();
+        let o = std::process::Command::new("bash").arg("-n").arg(&p).output().unwrap();
+        let _ = std::fs::remove_file(&p);
+        assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    }
+    #[test]
+    fn scripts_parse() {
+        let all: Vec<&str> = TWEAKS.iter().map(|t| t.0).collect();
+        bash_ok(&build_script(&all, "none"));
+        for k in &all { bash_ok(&build_script(&[k], "lavd")); }
+        bash_ok(&format!("{}{}{}", S::UNDO, S::UNDO_REPOS, S::UNDO_TAIL));
+        bash_ok(S::EAC_CACHY);
+    }
+    #[test]
+    fn repo_order() {
+        let t = "[options]\nArchitecture = auto\n\n[omarchy]\nServer = x\n\n[core]\nInclude = m\n\n#[multilib]\n#Include = m\n\n[cachyos]\nInclude = c\n";
+        let n = pacman_reorder(t);
+        let at = |s: &str| n.find(s).unwrap();
+        assert!(at("[options]") < at("[cachyos]") && at("[cachyos]") < at("[omarchy]") && at("[omarchy]") < at("[core]"));
+        assert!(n.contains("\n[multilib]\nInclude = m"));
+        assert_eq!(pacman_reorder(&n), n);
+    }
 }
 
 // ---------------------------------------------------------------- gaming
@@ -201,7 +232,7 @@ pub fn newpc_script(os: &str, keys: &[&str]) -> String {
         "warn(){ printf '\\033[1;33m  !!\\033[0m %s\\n' \"$*\"; FAILS+=(\"$*\"); }".into(), "FAILS=()".into(),
         format!("echo 'Setting up this PC for {}. Enter your password once.'", O::label(os)),
         "sudo -v || { echo 'No password given. Nothing was changed.'; exit 1; }".into(),
-        "( while kill -0 $$ 2>/dev/null; do sudo -n true 2>/dev/null; sleep 45; done ) &".into()];
+        "( while kill -0 $$ 2>/dev/null; do sudo -n true 2>/dev/null; sleep 45; done ) >/dev/null 2>&1 &".into()];
     let c = cache();
     for k in newpc_plan(os).into_iter().filter(|k| keys.contains(k)) {
         out.push(format!("say {}", shquote(newpc_step(k).0)));
