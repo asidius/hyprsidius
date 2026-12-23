@@ -100,7 +100,21 @@ if [ "$STOP_PKGS" = 0 ]; then
   say "Repo order: CachyOS first, multilib on, Omarchy's repo last"
   sudo python3 "$HS_APP/pacman_order.py" /etc/pacman.conf || warn "could not reorder /etc/pacman.conf"
   say "Updating to CachyOS builds (large download)"
-  if answer_yes PAC -Syu; then ok "system updated"; else warn "update stopped; run 'omarchy update' to see why"; STOP_PKGS=1; fi
+  # if a CachyOS library is newer than the program installed here needs, take that program from CachyOS too
+  out=$(mktemp); extra=(); updated=0
+  for try in 1 2 3 4 5; do
+    if answer_yes PAC -Syu --overwrite '/usr/share/omarchy/*' "${extra[@]}" 2>&1 | tee "$out"; then updated=1; break; fi
+    new=0
+    while read -r dep; do
+      repo=$(LC_ALL=C pacman -Si "$dep" 2>/dev/null | sed -n 's/^Repository *: *//p' | head -1)
+      [[ "$repo" == cachyos* ]] || continue
+      [[ " ${extra[*]} " == *" $repo/$dep "* ]] || { extra+=("$repo/$dep"); new=1; }
+    done < <(sed -nE "s/.*(breaks dependency|unable to satisfy dependency) '[^']*' required by ([^ ]+).*/\2/p" "$out" | sort -u)
+    [ "$new" = 1 ] || break
+    printf '  -- trying again with matching builds: %s\n' "${extra[*]}"
+  done
+  rm -f "$out"
+  if [ "$updated" = 1 ]; then ok "system updated"; else warn "update stopped; see the errors at the end"; STOP_PKGS=1; fi
   command -v omarchy-migrate >/dev/null && { omarchy-migrate || warn "omarchy-migrate reported a problem"; }
   n=$(pacman -Sl cachyos cachyos-znver4 cachyos-core-znver4 cachyos-extra-znver4 2>/dev/null | grep -c '\[installed\]')
   ok "$n installed packages now come from CachyOS"
