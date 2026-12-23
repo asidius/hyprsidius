@@ -83,7 +83,7 @@ if [ "$STOP_PKGS" = 0 ]; then
   # if a CachyOS library is newer than the program installed here needs, take that program from CachyOS too
   out=$(mktemp); extra=(); updated=0
   for try in 1 2 3 4 5; do
-    if answer_yes PAC -Syu --overwrite '/usr/share/omarchy/*' "${extra[@]}" 2>&1 | tee "$out"; then updated=1; break; fi
+    if answer_yes PAC -Syyu --overwrite '/usr/share/omarchy/*' "${extra[@]}" 2>&1 | tee "$out"; then updated=1; break; fi
     new=0
     while read -r dep; do
       repo=$(LC_ALL=C pacman -Si "$dep" 2>/dev/null | sed -n 's/^Repository *: *//p' | head -1)
@@ -374,6 +374,7 @@ else ok "not added"; fi
 "####;
 pub const UNDO_TAIL: &str = r####"
 echo
+sudo sed -i '/^# hyprsidius: current Arch multilib/,+1d' /etc/pacman.conf
 echo "Installed packages (cachyos-settings, gaming-meta, ...) stay; remove them with pacman if you want."
 echo "Reboot to finish. Log: $LOG"
 "####;

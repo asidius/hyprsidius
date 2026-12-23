@@ -72,6 +72,9 @@ pub fn run_undo(remove_repos: bool) -> Option<String> {
 }
 
 /// pacman.conf order: [options], [cachyos*], [omarchy] (still above Arch, as Omarchy ships it), the rest; multilib on.
+pub const ML_MARK: &str = "# hyprsidius: current Arch multilib, to match CachyOS";
+const ML_SERVER: &str = "Server = https://geo.mirror.pkgbuild.com/$repo/os/$arch";
+
 pub fn pacman_reorder(text: &str) -> String {
     let mut lines: Vec<String> = text.split('\n').map(String::from).collect();
     let ml = Regex::new(r"^\s*#\s*\[multilib\]\s*$").unwrap();
@@ -93,6 +96,12 @@ pub fn pacman_reorder(text: &str) -> String {
         else if let Some(s) = sections.last_mut() { s.1.push(l); } else { head.push(l); }
     }
     if sections.is_empty() { return text.to_string(); }
+    // lib32 packages are pinned to the exact version of their 64-bit twin; Omarchy's delayed mirror falls behind CachyOS
+    if sections.iter().any(|s| s.0.starts_with("cachyos")) {
+        if let Some(m) = sections.iter_mut().find(|s| s.0 == "multilib") {
+            if !m.1.iter().any(|l| l == ML_MARK) { m.1.splice(1..1, [ML_MARK.to_string(), ML_SERVER.to_string()]); }
+        }
+    }
     let body = |s: &(String, Vec<String>)| { let mut b = s.1.clone(); while b.len() > 1 && b.last().unwrap().trim().is_empty() { b.pop(); } b };
     let kind = |n: &str| if n == "options" { 0 } else if n.starts_with("cachyos") { 1 } else if n == "omarchy" { 2 } else { 3 };
     let mut out = head;
@@ -159,7 +168,7 @@ mod tests {
         let n = pacman_reorder(t);
         let at = |s: &str| n.find(s).unwrap();
         assert!(at("[options]") < at("[cachyos]") && at("[cachyos]") < at("[omarchy]") && at("[omarchy]") < at("[core]"));
-        assert!(n.contains("\n[multilib]\nInclude = m"));
+        assert!(n.contains(&format!("\n[multilib]\n{}\n{}\nInclude = m", ML_MARK, ML_SERVER)), "{}", n);
         assert_eq!(pacman_reorder(&n), n);
     }
 }
