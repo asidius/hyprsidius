@@ -30,11 +30,12 @@ update_all(){
     new=0
     # "kind package": A = a dependency to take from CachyOS, or else leave out its partner
     while read -r dep pkg; do
-      if [ "$dep" != - ]; then
+      if [ "$dep" != - ] && [ "$dep" != hyprland ]; then
         repo=$(LC_ALL=C pacman -Si "$dep" 2>/dev/null | sed -n 's/^Repository *: *//p' | head -1)
         if [[ "$repo" == cachyos* && " ${extra[*]} " != *" $repo/$dep "* ]]; then extra+=("$repo/$dep"); new=1; continue; fi
       fi
-      [[ "$pkg" =~ ^(glibc|lib32-glibc|gcc-libs|pacman|systemd|filesystem|linux.*)$ ]] && continue
+      [ "$pkg" = hyprland ] && pkg=$dep
+      [[ "$pkg" =~ ^(-|hyprland|glibc|lib32-glibc|gcc-libs|pacman|systemd|filesystem|linux.*)$ ]] && continue
       [[ " ${skip[*]} " == *" $pkg "* ]] || { skip+=("$pkg"); new=1; printf '  -- leaving out %s\n' "$pkg"; }
     done < <(sed -nE \
         -e "s/^:: installing ([^ ]+) .*breaks dependency '[^']*' required by ([^ ]+).*/\2 \1/p" \
@@ -48,6 +49,32 @@ update_all(){
     fi
   done
   rm -f "$out"; return 1
+}
+# The title bar plugin only loads into Omarchy's own build of Hyprland: put that back if
+# another build replaced it, with whichever libraries it needs at Omarchy's versions.
+keep_omarchy_hyprland(){
+  local want have p out try new; local -a set=(omarchy/hyprland)
+  want=$(LC_ALL=C pacman -Si omarchy/hyprland 2>/dev/null | sed -n 's/^Version *: *//p')
+  have=$(pacman -Q hyprland 2>/dev/null | awk '{print $2}')
+  { [ -n "$want" ] && [ -n "$have" ] && [ "$want" != "$have" ]; } || return 0
+  say "Putting Omarchy's Hyprland back ($have -> $want)"
+  pacman -Si omarchy/omarchy-hyprland-titlebars >/dev/null 2>&1 && set+=(omarchy/omarchy-hyprland-titlebars)
+  for p in $(pacman -Qq | grep -E '^(aquamarine|hyprcursor|hyprgraphics|hyprlang|hyprutils|hyprwire)$'); do
+    pacman -Si "extra/$p" >/dev/null 2>&1 && set+=("extra/$p")
+  done
+  out=$(mktemp)
+  for try in $(seq 10); do
+    if answer_yes sudo env LC_ALL=C OMARCHY_ALLOW_DIRECT_PACMAN=1 pacman -S --overwrite '/usr/share/omarchy/*' "${set[@]}" 2>&1 | tee "$out"; then
+      rm -f "$out"; ok "Omarchy's Hyprland is back (title bars work again after a reboot)"; return 0
+    fi
+    new=0
+    # anything else built for the newer libraries goes back to the matching version too
+    for p in $(sed -nE "s/^:: installing [^ ]+ .*breaks dependency '[^']*' required by ([^ ]+).*/\1/p" "$out" | sort -u); do
+      pacman -Si "extra/$p" >/dev/null 2>&1 && [[ " ${set[*]} " != *" extra/$p "* ]] && { set+=("extra/$p"); new=1; }
+    done
+    [ "$new" = 1 ] || break
+  done
+  rm -f "$out"; warn "couldn't put Omarchy's Hyprland back; see the errors at the end"; return 1
 }
 efi_on(){ [ "$(od -An -t u1 -j4 -N1 "/sys/firmware/efi/efivars/$1-8be4df61-93ca-11d2-aa0d-00e098032b8c" 2>/dev/null | tr -d ' ')" = 1 ]; }
 boot_backend(){ omarchy-boot-backend 2>/dev/null; }
@@ -109,10 +136,11 @@ else
   rm -rf "$tmp"
 fi
 if [ "$STOP_PKGS" = 0 ]; then
-  say "Repo order: CachyOS first, then Omarchy, then Arch, multilib on"
+  say "Repo order: Omarchy first, then CachyOS, then Arch, multilib on"
   sudo "$HS_BIN" --pacman-order /etc/pacman.conf || warn "could not reorder /etc/pacman.conf"
   say "Updating to CachyOS builds (large download)"
   if update_all; then ok "system updated"; else warn "update stopped; see the errors at the end"; STOP_PKGS=1; fi
+  keep_omarchy_hyprland
   command -v omarchy-migrate >/dev/null && { omarchy-migrate || warn "omarchy-migrate reported a problem"; }
   n=$(pacman -Sl cachyos cachyos-znver4 cachyos-core-znver4 cachyos-extra-znver4 2>/dev/null | grep -c '\[installed\]')
   ok "$n installed packages now come from CachyOS"

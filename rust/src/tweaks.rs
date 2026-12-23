@@ -11,7 +11,7 @@ use regex::Regex;
 use std::path::{Path, PathBuf};
 
 pub const TWEAKS: [(&str, &str, &str); 9] = [
-    ("repos", "CachyOS repositories", "Adds CachyOS's optimised repos (znver4 on your Ryzen), puts them above Arch and Omarchy's repo, switches on multilib, then updates so packages come from CachyOS builds."),
+    ("repos", "CachyOS repositories", "Adds CachyOS's optimised repos (znver4 on your Ryzen), puts them above Arch's (Omarchy's own repo stays first), switches on multilib, then updates so packages come from CachyOS builds."),
     ("gaming", "Gaming meta packages", "Steam, your GPU's 32-bit drivers, MangoHud, cachyos-gaming-meta and proton-cachyos-slr."),
     ("scheduler", "Schedulers (sched-ext)", "scx-scheds and scx-tools, plus scx_loader so game-performance can switch to gaming mode."),
     ("perf", "CachyOS system tuning", "cachyos-settings (sysctl, I/O schedulers, hugepages, game-performance), power-profiles-daemon, ananicy-cpp with rules, systemd-oomd. Turns off tlp or tuned if running."),
@@ -71,7 +71,7 @@ pub fn run_undo(remove_repos: bool) -> Option<String> {
     sys::run_in_terminal(&format!("bash {}; echo; read -r -p 'Press Enter to close. ' _", shquote(&p.to_string_lossy())))
 }
 
-/// pacman.conf order: [options], [cachyos*], [omarchy] (still above Arch, as Omarchy ships it), the rest; multilib on.
+/// pacman.conf order: [options], [omarchy] (so its Hyprland and the plugins built for it win), [cachyos*], the rest; multilib on.
 pub const ML_MARK: &str = "# hyprsidius: current Arch multilib, to match CachyOS";
 const ML_SERVER: &str = "Server = https://geo.mirror.pkgbuild.com/$repo/os/$arch";
 
@@ -103,7 +103,7 @@ pub fn pacman_reorder(text: &str) -> String {
         }
     }
     let body = |s: &(String, Vec<String>)| { let mut b = s.1.clone(); while b.len() > 1 && b.last().unwrap().trim().is_empty() { b.pop(); } b };
-    let kind = |n: &str| if n == "options" { 0 } else if n.starts_with("cachyos") { 1 } else if n == "omarchy" { 2 } else { 3 };
+    let kind = |n: &str| if n == "options" { 0 } else if n == "omarchy" { 1 } else if n.starts_with("cachyos") { 2 } else { 3 };
     let mut out = head;
     while out.last().map(|l| l.trim().is_empty()).unwrap_or(false) { out.pop(); }
     for k in 0..4 {
@@ -167,7 +167,7 @@ mod tests {
         let t = "[options]\nArchitecture = auto\n\n[omarchy]\nServer = x\n\n[core]\nInclude = m\n\n#[multilib]\n#Include = m\n\n[cachyos]\nInclude = c\n";
         let n = pacman_reorder(t);
         let at = |s: &str| n.find(s).unwrap();
-        assert!(at("[options]") < at("[cachyos]") && at("[cachyos]") < at("[omarchy]") && at("[omarchy]") < at("[core]"));
+        assert!(at("[options]") < at("[omarchy]") && at("[omarchy]") < at("[cachyos]") && at("[cachyos]") < at("[core]"));
         assert!(n.contains(&format!("\n[multilib]\n{}\n{}\nInclude = m", ML_MARK, ML_SERVER)), "{}", n);
         assert_eq!(pacman_reorder(&n), n);
     }
