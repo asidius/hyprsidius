@@ -11,7 +11,7 @@ use regex::Regex;
 use std::path::{Path, PathBuf};
 
 pub const TWEAKS: [(&str, &str, &str); 9] = [
-    ("repos", "CachyOS repositories", "Adds CachyOS's optimised repos (znver4 on your Ryzen), puts them above Arch's (Omarchy's own repo stays first), switches on multilib, then updates so packages come from CachyOS builds."),
+    ("repos", "CachyOS repositories", "Not recommended on Omarchy: mixing the two breaks updates. Adds CachyOS's optimised repos (znver4 on your Ryzen), puts them above Arch's (Omarchy's own repo stays first), switches on multilib, then updates so packages come from CachyOS builds."),
     ("gaming", "Gaming meta packages", "Steam, your GPU's 32-bit drivers, MangoHud, cachyos-gaming-meta and proton-cachyos-slr."),
     ("scheduler", "Schedulers (sched-ext)", "scx-scheds and scx-tools, plus scx_loader so game-performance can switch to gaming mode."),
     ("perf", "CachyOS system tuning", "cachyos-settings (sysctl, I/O schedulers, hugepages, game-performance), power-profiles-daemon, ananicy-cpp with rules, systemd-oomd. Turns off tlp or tuned if running."),

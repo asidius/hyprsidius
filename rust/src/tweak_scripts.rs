@@ -50,32 +50,6 @@ update_all(){
   done
   rm -f "$out"; return 1
 }
-# The title bar plugin only loads into Omarchy's own build of Hyprland: put that back if
-# another build replaced it, with whichever libraries it needs at Omarchy's versions.
-keep_omarchy_hyprland(){
-  local want have p out try new; local -a set=(omarchy/hyprland)
-  want=$(LC_ALL=C pacman -Si omarchy/hyprland 2>/dev/null | sed -n 's/^Version *: *//p')
-  have=$(pacman -Q hyprland 2>/dev/null | awk '{print $2}')
-  { [ -n "$want" ] && [ -n "$have" ] && [ "$want" != "$have" ]; } || return 0
-  say "Putting Omarchy's Hyprland back ($have -> $want)"
-  pacman -Si omarchy/omarchy-hyprland-titlebars >/dev/null 2>&1 && set+=(omarchy/omarchy-hyprland-titlebars)
-  for p in $(pacman -Qq | grep -E '^(aquamarine|hyprcursor|hyprgraphics|hyprlang|hyprutils|hyprwire)$'); do
-    pacman -Si "extra/$p" >/dev/null 2>&1 && set+=("extra/$p")
-  done
-  out=$(mktemp)
-  for try in $(seq 10); do
-    if answer_yes sudo env LC_ALL=C OMARCHY_ALLOW_DIRECT_PACMAN=1 pacman -S --overwrite '/usr/share/omarchy/*' "${set[@]}" 2>&1 | tee "$out"; then
-      rm -f "$out"; ok "Omarchy's Hyprland is back (title bars work again after a reboot)"; return 0
-    fi
-    new=0
-    # anything else built for the newer libraries goes back to the matching version too
-    for p in $(sed -nE "s/^:: installing [^ ]+ .*breaks dependency '[^']*' required by ([^ ]+).*/\1/p" "$out" | sort -u); do
-      pacman -Si "extra/$p" >/dev/null 2>&1 && [[ " ${set[*]} " != *" extra/$p "* ]] && { set+=("extra/$p"); new=1; }
-    done
-    [ "$new" = 1 ] || break
-  done
-  rm -f "$out"; warn "couldn't put Omarchy's Hyprland back; see the errors at the end"; return 1
-}
 efi_on(){ [ "$(od -An -t u1 -j4 -N1 "/sys/firmware/efi/efivars/$1-8be4df61-93ca-11d2-aa0d-00e098032b8c" 2>/dev/null | tr -d ' ')" = 1 ]; }
 boot_backend(){ omarchy-boot-backend 2>/dev/null; }
 # The firmware may start one of Omarchy's own images directly, skipping the Limine menu
@@ -140,7 +114,6 @@ if [ "$STOP_PKGS" = 0 ]; then
   sudo "$HS_BIN" --pacman-order /etc/pacman.conf || warn "could not reorder /etc/pacman.conf"
   say "Updating to CachyOS builds (large download)"
   if update_all; then ok "system updated"; else warn "update stopped; see the errors at the end"; STOP_PKGS=1; fi
-  keep_omarchy_hyprland
   command -v omarchy-migrate >/dev/null && { omarchy-migrate || warn "omarchy-migrate reported a problem"; }
   n=$(pacman -Sl cachyos cachyos-znver4 cachyos-core-znver4 cachyos-extra-znver4 2>/dev/null | grep -c '\[installed\]')
   ok "$n installed packages now come from CachyOS"
@@ -406,17 +379,29 @@ say "Services"
 sudo systemctl disable --now ananicy-cpp >/dev/null 2>&1 && ok "ananicy-cpp off"
 "####;
 pub const UNDO_REPOS: &str = r####"
-say "CachyOS repos (back to Arch builds)"
-if grep -q '^\[cachyos' /etc/pacman.conf; then
-  tmp=$(mktemp -d)
-  if (cd "$tmp" && curl -fsSLO https://mirror.cachyos.org/cachyos-repo.tar.xz && tar xf cachyos-repo.tar.xz \
-      && cd cachyos-repo && answer_yes sudo env OMARCHY_ALLOW_DIRECT_PACMAN=1 ./cachyos-repo.sh --remove); then
-    ok "repos removed"
-    answer_yes PAC -Syuu && ok "packages back to Arch builds" || warn "downgrade stopped: run 'omarchy update'"
-    command -v omarchy-migrate >/dev/null && omarchy-migrate
-  else warn "removing the repos failed"; fi
-  rm -rf "$tmp"
-else ok "not added"; fi
+# Omarchy's own reset: its pacman.conf and mirrors, then every package moved to its versions.
+# Packages that only CachyOS has, and that would block that, are removed.
+reset_to_omarchy(){
+  local out try p new; out=$(mktemp)
+  omarchy-refresh-pacman stable 2>&1 | tee "$out" && { rm -f "$out"; return 0; }
+  grep -q '^\[cachyos' /etc/pacman.conf && { rm -f "$out"; return 1; }
+  for try in $(seq 20); do
+    if answer_yes sudo env LC_ALL=C OMARCHY_ALLOW_DIRECT_PACMAN=1 pacman -Syyuu --overwrite '/usr/share/omarchy/*' 2>&1 | tee "$out"; then rm -f "$out"; return 0; fi
+    new=0
+    for p in $(sed -nE "s/^:: (installing|removing) [^ ]+ .*breaks dependency '[^']*' required by ([^ ]+).*/\2/p" "$out" | sort -u); do
+      pacman -Si "$p" >/dev/null 2>&1 && continue
+      PAC -Rdd --noconfirm "$p" && { new=1; printf '  -- removed %s (CachyOS only)\n' "$p"; }
+    done
+    [ "$new" = 1 ] || break
+  done
+  rm -f "$out"; return 1
+}
+say "Packages back to Omarchy's versions (large download)"
+if ! command -v omarchy-refresh-pacman >/dev/null; then warn "omarchy-refresh-pacman not found; nothing changed"
+elif reset_to_omarchy; then
+  ok "packages match Omarchy again, CachyOS repos removed"
+  command -v omarchy-migrate >/dev/null && omarchy-migrate
+else warn "the reset stopped; copy the errors above"; fi
 "####;
 pub const UNDO_TAIL: &str = r####"
 echo

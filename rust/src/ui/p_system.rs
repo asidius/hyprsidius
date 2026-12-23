@@ -124,7 +124,9 @@ fn cursor_section() -> Value {
         "Omarchy's default cursor: Adwaita, size 24. Installs it if missing (official repos), sets it for this setup and for GTK apps.", vec![])
 }
 
-const DEFAULT_ON: [&str; 9] = ["repos", "gaming", "scheduler", "perf", "swap", "shader", "vrr", "kernel", "eac"];
+fn has_cachy_repos() -> bool { std::fs::read_to_string("/etc/pacman.conf").map(|t| t.lines().any(|l| l.starts_with("[cachyos"))).unwrap_or(false) }
+
+const DEFAULT_ON: [&str; 6] = ["gaming", "scheduler", "perf", "swap", "shader", "vrr"];
 
 /// Which of the two setups is picked (shared by Tweaks and Set up this PC, remembered).
 fn with_kernel(cfg: &C::Cfg) -> bool { cfg.get("tweaks_kernel").map(py::truthy).unwrap_or(true) }
@@ -178,7 +180,7 @@ impl Page for Tweaks {
             out.push(sec("Folio: mount drives from the sidebar", vec![info("folio_st", title, &detail, vec![("icon", json!("drive-harddisk-symbolic")), ("actions", json!(acts_))])],
                 "Folio before 0.8.5 only shows drives that are already mounted. This builds the newest Folio release and installs it over Omarchy's package. A newer Omarchy package replaces it on a normal update.", vec![]));
         }
-        out.push(sec("Undo", vec![switch("repos", "Also remove the CachyOS repos", py::truthy(&v(&self.d, "repos", json!(false))), "Goes back to Arch builds of every package (a big download, like the first run)", true),
+        out.push(sec("Undo", vec![switch("repos", "Also remove the CachyOS repos", py::truthy(&v(&self.d, "repos", json!(has_cachy_repos()))), "Goes back to Arch builds of every package (a big download, like the first run)", true),
                                   buttons("ub", vec![bi("undo", "Undo tweaks", Some("danger"))])],
             "Turns the scheduler, zram, zswap, shader cache, VRR, ananicy and CachyOS kernel changes back. Other packages stay. Takes a snapshot first.", vec![]));
         out.push(cursor_section());
@@ -211,7 +213,7 @@ impl Page for Tweaks {
                 ok()
             }
             "undo" => {
-                let repos = py::truthy(&v(&self.d, "repos", json!(false)));
+                let repos = py::truthy(&v(&self.d, "repos", json!(has_cachy_repos())));
                 if !yes(value) {
                     return Some(confirm("undo", "Undo the tweaks?", &format!("Runs in a terminal and asks for your password once.{}", if repos { "\nThe CachyOS repos are removed too and packages go back to Arch builds." } else { "" }),
                                         Confirm { ok: "Undo tweaks", danger: true, value: json!("yes"), ..Default::default() }));
