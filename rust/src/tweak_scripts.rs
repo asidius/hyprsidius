@@ -56,9 +56,20 @@ if grep -q '^\[cachyos' /etc/pacman.conf; then
   ok "already added"
 else
   has tealdeer && { PAC -Rns --noconfirm tealdeer && ok "removed tealdeer (conflicts with CachyOS's tldr)"; }
+  # a fully updated system first, so stale package lists can't break the steps below
+  answer_yes PAC -Syu --overwrite '/usr/share/omarchy/*' || note "update before adding the repos didn't finish"
+  # the signing key: try the other port if the usual one is blocked
+  for ks in hkp://keyserver.ubuntu.com:80 hkps://keyserver.ubuntu.com; do
+    sudo pacman-key --list-keys F3B607488DB35A47 >/dev/null 2>&1 && break
+    sudo pacman-key --recv-keys F3B607488DB35A47 --keyserver "$ks"
+  done
   tmp=$(mktemp -d)
-  if (cd "$tmp" && curl -fsSLO https://mirror.cachyos.org/cachyos-repo.tar.xz && tar xf cachyos-repo.tar.xz \
-      && cd cachyos-repo && answer_yes sudo env OMARCHY_ALLOW_DIRECT_PACMAN=1 ./cachyos-repo.sh); then
+  # their script ends in its own "pacman -Syu", which can't get past Omarchy's files: drop it, the update below does it
+  (cd "$tmp" && curl -fsSLO https://mirror.cachyos.org/cachyos-repo.tar.xz && tar xf cachyos-repo.tar.xz && cd cachyos-repo \
+    && sed -i -e '/^[[:space:]]*pacman -Syu[[:space:]]*$/d' \
+       -e 's/^\([[:space:]]*\)\(pacman-key --recv-keys .*\)$/\1pacman-key --list-keys F3B607488DB35A47 >\/dev\/null 2>\&1 || \2/' cachyos-repo.sh \
+    && answer_yes sudo env OMARCHY_ALLOW_DIRECT_PACMAN=1 ./cachyos-repo.sh)
+  if grep -q '^\[cachyos' /etc/pacman.conf; then
     ok "repos added"
   else
     warn "adding the CachyOS repos failed; package steps skipped"; STOP_PKGS=1
@@ -241,6 +252,14 @@ echo "    game-performance %command%"
 if [ ${#FAILS[@]} -eq 0 ]; then printf '\n\033[1;32mAll done.\033[0m\n'
 else printf '\n\033[1;33m%d step(s) need a look:\033[0m\n' "${#FAILS[@]}"; printf '  - %s\n' "${FAILS[@]}"; fi
 [ ${#NOTES[@]} -eq 0 ] || { printf '\nSkipped:\n'; printf '  - %s\n' "${NOTES[@]}"; }
+if [ ${#FAILS[@]} -ne 0 ]; then
+  sleep 1
+  ERRS=$(grep -aE '^(error|==> ERROR|curl:|gpg:)|: error:|failed to |exists in filesystem|breaks dependency' "$LOG" | tail -n 12)
+  [ -z "$ERRS" ] || printf '\nErrors:\n%s\n' "$ERRS"
+  if command -v wl-copy >/dev/null; then
+    printf '%s\n' "${FAILS[@]}" "$ERRS" | wl-copy && echo "(Copied to the clipboard: just paste it.)"
+  fi
+fi
 echo "Log: $LOG"
 bios=0
 if [ "${EAC_DONE:-0}" = 1 ] && ! efi_on SecureBoot; then
