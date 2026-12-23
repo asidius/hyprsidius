@@ -10,14 +10,15 @@ use crate::tweak_scripts as S;
 use regex::Regex;
 use std::path::{Path, PathBuf};
 
-pub const TWEAKS: [(&str, &str, &str); 7] = [
+pub const TWEAKS: [(&str, &str, &str); 8] = [
     ("repos", "CachyOS repositories", "Adds CachyOS's optimised repos (znver4 on your Ryzen), puts them above Arch and Omarchy's repo, switches on multilib, then updates so packages come from CachyOS builds."),
-    ("gaming", "Gaming meta packages", "cachyos-gaming-meta (Proton, 32-bit Mesa/Vulkan, gamescope, umu, MangoHud) and proton-cachyos-slr."),
+    ("gaming", "Gaming meta packages", "Steam, your GPU's 32-bit drivers, MangoHud, cachyos-gaming-meta and proton-cachyos-slr."),
     ("scheduler", "Schedulers (sched-ext)", "scx-scheds and scx-tools, plus scx_loader so game-performance can switch to gaming mode."),
     ("perf", "CachyOS system tuning", "cachyos-settings (sysctl, I/O schedulers, hugepages, game-performance), power-profiles-daemon, ananicy-cpp with rules, systemd-oomd. Turns off tlp or tuned if running."),
     ("swap", "zram swap, zswap off", "Compressed RAM swap above any swapfile (kept for hibernation), as CachyOS does. Stops swappiness 150 from pushing game memory to disk."),
     ("shader", "12 GB shader cache", "MESA_SHADER_CACHE_MAX_SIZE=12G in ~/.config/environment.d/gaming.conf."),
     ("vrr", "VRR for fullscreen games, no tearing", "misc.vrr = 3 and allow_tearing = false in ~/.config/hypr/looknfeel.lua, matching CachyOS."),
+    ("kernel", "CachyOS kernel (optional)", "linux-cachyos as the default kernel. Off by default: it can't run with Omarchy's Secure Boot, which Fortnite and other EAC games need."),
 ];
 pub const SCHED_MODES: [(&str, &str); 2] = [("none", "None: BORE, like stock CachyOS (recommended)"), ("lavd", "scx_lavd all the time (auto power, performance while gaming)")];
 
@@ -27,13 +28,14 @@ fn chmod_x(p: &Path) { use std::os::unix::fs::PermissionsExt; let _ = std::fs::s
 
 fn step(k: &str) -> &'static str {
     match k { "repos" => S::STEP_REPOS, "gaming" => S::STEP_GAMING, "scheduler" => S::STEP_SCHEDULER, "perf" => S::STEP_PERF,
-              "swap" => S::STEP_SWAP, "shader" => S::STEP_SHADER, _ => S::STEP_VRR }
+              "swap" => S::STEP_SWAP, "shader" => S::STEP_SHADER, "kernel" => S::STEP_KERNEL, _ => S::STEP_VRR }
 }
 
 pub fn build_script(selected: &[&str], sched: &str) -> String {
     let sel: Vec<&str> = TWEAKS.iter().map(|t| t.0).filter(|k| selected.contains(k)).collect();
     let mut out = vec![S::HEAD.to_string(), format!("HS_APP={}", shquote(&paths::app_dir().to_string_lossy())),
-                       format!("HS_BIN={}", hs_bin()), format!("HS_SCHED={}", shquote(sched))];
+                       format!("HS_BIN={}", hs_bin()), format!("HS_SCHED={}", shquote(sched)),
+                       format!("HS_GAME_PKGS=({})", game_pkgs().iter().map(|p| shquote(p)).collect::<Vec<_>>().join(" "))];
     if !sel.contains(&"repos") {
         out.push(r#"grep -q '^\[cachyos' /etc/pacman.conf || { echo "CachyOS repos aren't added: package steps skipped."; STOP_PKGS=1; }"#.into());
     }
@@ -57,7 +59,7 @@ pub fn run_undo(remove_repos: bool) -> Option<String> {
     sys::run_in_terminal(&format!("bash {}; echo; read -r -p 'Press Enter to close. ' _", shquote(&p.to_string_lossy())))
 }
 
-/// pacman.conf in the order CachyOS needs: [options], [cachyos*], the rest, [omarchy] last; multilib on.
+/// pacman.conf order: [options], [cachyos*], [omarchy] (still above Arch, as Omarchy ships it), the rest; multilib on.
 pub fn pacman_reorder(text: &str) -> String {
     let mut lines: Vec<String> = text.split('\n').map(String::from).collect();
     let ml = Regex::new(r"^\s*#\s*\[multilib\]\s*$").unwrap();
@@ -80,7 +82,7 @@ pub fn pacman_reorder(text: &str) -> String {
     }
     if sections.is_empty() { return text.to_string(); }
     let body = |s: &(String, Vec<String>)| { let mut b = s.1.clone(); while b.len() > 1 && b.last().unwrap().trim().is_empty() { b.pop(); } b };
-    let kind = |n: &str| if n == "options" { 0 } else if n.starts_with("cachyos") { 1 } else if n == "omarchy" { 3 } else { 2 };
+    let kind = |n: &str| if n == "options" { 0 } else if n.starts_with("cachyos") { 1 } else if n == "omarchy" { 2 } else { 3 };
     let mut out = head;
     while out.last().map(|l| l.trim().is_empty()).unwrap_or(false) { out.pop(); }
     for k in 0..4 {
@@ -167,14 +169,26 @@ pub fn newpc_plan(os: &str) -> Vec<&'static str> {
     }
 }
 
-fn steam_cmd() -> String {
+pub fn eac_run(os: &str) -> Option<String> {
+    let p = cache().join("eac.sh");
+    let _ = std::fs::write(&p, if os == OMARCHY { S::EAC_OMARCHY } else { S::EAC_CACHY });
+    chmod_x(&p);
+    sys::run_in_terminal(&format!("bash {}; echo; read -r -p 'Press Enter to close. ' _", shquote(&p.to_string_lossy())))
+}
+
+fn game_pkgs() -> Vec<String> {
     let mut pk = vec![];
     for a in apps::gaming_apps() {
-        if ["g-steam", "g-vulkan32", "g-gpu"].contains(&gs(&a, "id").as_str()) {
+        if ["g-steam", "g-vulkan32", "g-gpu", "g-mangohud"].contains(&gs(&a, "id").as_str()) {
             pk.push(gs(&a, "pkg"));
             pk.extend(a.get("extra_pkgs").and_then(|v| v.as_array()).map(|v| v.iter().map(crate::py::s).collect::<Vec<_>>()).unwrap_or_default());
         }
     }
+    pk
+}
+
+fn steam_cmd() -> String {
+    let pk = game_pkgs();
     format!("if grep -q '^\\[multilib\\]' /etc/pacman.conf; then sudo env OMARCHY_ALLOW_DIRECT_PACMAN=1 pacman -S --needed --noconfirm {}; else echo 'multilib is off: switch it on in /etc/pacman.conf'; false; fi",
             pk.iter().map(|p| shquote(p)).collect::<Vec<_>>().join(" "))
 }
@@ -192,9 +206,9 @@ pub fn newpc_script(os: &str, keys: &[&str]) -> String {
         match k {
             "tweaks" => {
                 let p = c.join("omarchy-tweaks.sh");
-                let all: Vec<&str> = TWEAKS.iter().map(|t| t.0).collect();
+                let all: Vec<&str> = TWEAKS.iter().map(|t| t.0).filter(|k| *k != "kernel").collect();
                 let _ = std::fs::write(&p, build_script(&all, "none"));
-                out.push(format!("bash {} || warn 'tweaks reported problems (see their summary above)'", shquote(&p.to_string_lossy())));
+                out.push(format!("HS_NO_REBOOT=1 bash {} || warn 'tweaks reported problems (see their summary above)'", shquote(&p.to_string_lossy())));
             }
             "apps" => {
                 let ids: Vec<String> = crate::kde::KDE_APPS.iter().filter(|a| !(a.id == "luciole" && os == BAZZITE)).map(|a| a.id.to_string()).collect();

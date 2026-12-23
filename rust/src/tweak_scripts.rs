@@ -1,7 +1,7 @@
 //! Bash scripts for the Tweaks page, the same text as the Python version (generated from it once).
 
 pub const HEAD: &str = r####"#!/usr/bin/env bash
-# Hyprsidius: CachyOS performance stack on Omarchy. No kernel or boot changes.
+# Hyprsidius: CachyOS performance stack on Omarchy.
 set -uo pipefail
 LOG="$HOME/.cache/hyprsidius/tweaks-$(date +%Y%m%d-%H%M%S).log"
 mkdir -p "$(dirname "$LOG")"
@@ -30,6 +30,10 @@ if command -v snapper >/dev/null; then
   sudo snapper -c root create -d "hyprsidius tweaks $(date +%F)" && ok "snapshot made (Limine > Snapshots to roll back)" || warn "snapshot failed"
 fi
 STOP_PKGS=0
+say "Basic tools"
+for p in curl tar efibootmgr pciutils; do
+  has "$p" || PAC -S --needed --noconfirm "$p" >/dev/null || warn "couldn't install $p"
+done
 "####;
 pub const STEP_REPOS: &str = r####"
 say "CachyOS repositories"
@@ -50,7 +54,7 @@ if [ "$STOP_PKGS" = 0 ]; then
   say "Repo order: CachyOS first, multilib on, Omarchy's repo last"
   sudo "$HS_BIN" --pacman-order /etc/pacman.conf || warn "could not reorder /etc/pacman.conf"
   say "Updating to CachyOS builds (large download)"
-  if answer_yes PAC -Syu; then ok "system updated"; else warn "update stopped; run 'omarchy update' to see why"; STOP_PKGS=1; fi
+  if answer_yes PAC -Syu --overwrite '/usr/share/omarchy/*'; then ok "system updated"; else warn "update stopped; run 'omarchy update' to see why"; STOP_PKGS=1; fi
   command -v omarchy-migrate >/dev/null && { omarchy-migrate || warn "omarchy-migrate reported a problem"; }
   n=$(pacman -Sl cachyos cachyos-znver4 cachyos-core-znver4 cachyos-extra-znver4 2>/dev/null | grep -c '\[installed\]')
   ok "$n installed packages now come from CachyOS"
@@ -65,6 +69,10 @@ if [ "$STOP_PKGS" = 0 ]; then
     PAC -S --needed --noconfirm "${pk[@]}" && ok "${pk[*]}" || warn "gaming packages failed"
   else warn "cachyos-gaming-meta not found (are the CachyOS repos added?)"; fi
 fi
+say "Steam, graphics drivers, MangoHud"
+if grep -q '^\[multilib\]' /etc/pacman.conf; then
+  PAC -S --needed --noconfirm "${HS_GAME_PKGS[@]}" && ok "${HS_GAME_PKGS[*]}" || warn "Steam packages failed"
+else warn "multilib is off: tick CachyOS repositories and run again"; fi
 "####;
 pub const STEP_SCHEDULER: &str = r####"
 if [ "$STOP_PKGS" = 0 ]; then
@@ -96,21 +104,15 @@ if [ "$STOP_PKGS" = 0 ]; then
 fi
 "####;
 pub const STEP_SWAP: &str = r####"
-say "Swap: zram, zswap off"
-if swapon --show=NAME --noheadings | grep -q zram; then
-  ok "zram already in use"
-elif [ "$STOP_PKGS" = 0 ]; then
-  PAC -S --needed --noconfirm zram-generator >/dev/null && ok "zram-generator"
-  if [ ! -f /usr/lib/systemd/zram-generator.conf ] && [ ! -f /etc/systemd/zram-generator.conf ]; then
-    printf '# hyprsidius-tweaks\n[zram0]\ncompression-algorithm = zstd\nzram-size = ram\nswap-priority = 100\nfs-type = swap\n' \
-      | sudo tee /etc/systemd/zram-generator.conf >/dev/null
-  fi
-  sudo systemctl daemon-reload
-  sudo systemctl start systemd-zram-setup@zram0.service && ok "zram0 on" || warn "zram didn't start"
-fi
-echo 'w- /sys/module/zswap/parameters/enabled - - - - N' | sudo tee /etc/tmpfiles.d/hyprsidius-zswap.conf >/dev/null
-echo N | sudo tee /sys/module/zswap/parameters/enabled >/dev/null 2>&1 && ok "zswap off (and at every boot)"
-swapon --show
+say "Swap: zram as CachyOS sets it, zswap off (applies at reboot)"
+has zram-generator || PAC -S --needed --noconfirm zram-generator >/dev/null || warn "couldn't install zram-generator"
+sudo mkdir -p /etc/systemd/zram-generator.conf.d /etc/sysctl.d
+printf '# hyprsidius-tweaks\n[zram0]\ncompression-algorithm = zstd\nzram-size = ram\nswap-priority = 100\nfs-type = swap\n' \
+  | sudo tee /etc/systemd/zram-generator.conf.d/99-hyprsidius.conf >/dev/null && ok "zram: RAM-sized, zstd" || warn "zram config failed"
+# named to sort after Omarchy's own sysctl files, which would otherwise win
+printf '# hyprsidius-tweaks\nvm.swappiness = 150\nvm.page-cluster = 0\n' \
+  | sudo tee /etc/sysctl.d/zz-z-hyprsidius.conf >/dev/null && ok "swappiness 150" || warn "sysctl config failed"
+echo 'w- /sys/module/zswap/parameters/enabled - - - - N' | sudo tee /etc/tmpfiles.d/hyprsidius-zswap.conf >/dev/null && ok "zswap off at boot"
 "####;
 pub const STEP_SHADER: &str = r####"
 say "Shader cache"
@@ -129,6 +131,29 @@ elif [ -d "$HOME/.config/hypr" ]; then
   ok "vrr 3, no tearing (Hyprland reloads on save)"
 else warn "no ~/.config/hypr folder"; fi
 "####;
+pub const STEP_KERNEL: &str = r####"
+say "CachyOS kernel"
+secure=$(od -An -t u1 -j4 -N1 /sys/firmware/efi/efivars/SecureBoot-8be4df61-93ca-11d2-aa0d-00e098032b8c 2>/dev/null | tr -d ' ')
+kset=$(command -v omarchy-kernel); kcmd=$(command -v omarchy-boot-cmdline); kbuild=$(command -v omarchy-boot-rebuild)
+if [ "$STOP_PKGS" != 0 ]; then warn "kernel skipped: CachyOS repos aren't ready"
+elif [ "$secure" = 1 ]; then warn "kernel skipped: Secure Boot is on and would refuse it"
+elif [ -z "$kset" ] || [ -z "$kcmd" ] || [ -z "$kbuild" ]; then warn "kernel skipped: update Omarchy first (omarchy update)"
+elif PAC -S --needed --noconfirm linux-cachyos linux-cachyos-headers; then
+  sudo "$kcmd" set hyprsidius-cachyos nowatchdog zswap.enabled=0 || warn "kernel options not set"
+  sudo "$kbuild" || warn "boot image rebuild reported a problem"
+  if sudo "$kset" set linux-cachyos; then ok "linux-cachyos is the default (Omarchy's kernel stays in the boot menu)"
+  else warn "couldn't make linux-cachyos the default"; fi
+  # Older installs: the firmware may start Omarchy's kernel directly, skipping the Limine menu
+  if command -v limine >/dev/null && [ "$("$(command -v omarchy-boot-backend)" 2>/dev/null)" = limine ]; then
+    lim=$(efibootmgr | sed -n 's/^Boot\([0-9A-F]\{4\}\)\*\? *Limine.*/\1/p' | head -1)
+    order=$(efibootmgr | sed -n 's/^BootOrder: //p')
+    if [ -n "$lim" ] && [ "${order%%,*}" != "$lim" ]; then
+      rest=$(printf '%s' "$order" | tr , '\n' | grep -v "^$lim$" | paste -sd,)
+      sudo efibootmgr -q --bootorder "$lim,$rest" && ok "Limine is first in the firmware boot order" || warn "set Limine first in your BIOS"
+    fi
+  fi
+else warn "kernel packages failed"; fi
+"####;
 pub const TAIL: &str = r####"
 say "Check"
 printf '  kernel      %s\n' "$(uname -r)"
@@ -141,10 +166,16 @@ command -v scxctl >/dev/null && printf '  scheduler   %s\n' "$(scxctl get 2>/dev
 echo
 echo "Steam launch option for each game (sets performance mode while it runs):"
 echo "    game-performance %command%"
-echo "Reboot once so the I/O scheduler, hugepages and environment changes apply."
 if [ ${#FAILS[@]} -eq 0 ]; then printf '\n\033[1;32mAll done.\033[0m\n'
 else printf '\n\033[1;33m%d step(s) need a look:\033[0m\n' "${#FAILS[@]}"; printf '  - %s\n' "${FAILS[@]}"; fi
 echo "Log: $LOG"
+if [ "${HS_NO_REBOOT:-0}" != 1 ]; then
+  echo
+  echo "One reboot applies everything."
+  if [ ${#FAILS[@]} -eq 0 ]; then
+    read -r -p "Reboot now? [y/N] " a; [[ "$a" == [yY]* ]] && systemctl reboot
+  else echo "Fix the items above first, then reboot."; fi
+fi
 "####;
 pub const UNDO: &str = r####"#!/usr/bin/env bash
 # Hyprsidius: undo the Omarchy tweaks (the guide's rollback, without kernel steps).
@@ -162,6 +193,16 @@ sudo -v || { echo "No password given. Nothing was changed."; exit 1; }
 ( while kill -0 $$ 2>/dev/null; do sudo -n true 2>/dev/null; sleep 45; done ) &
 command -v snapper >/dev/null && sudo snapper -c root create -d "hyprsidius before undo $(date +%F)" >/dev/null && ok "snapshot made"
 
+say "CachyOS kernel"
+if pacman -Qq linux-cachyos >/dev/null 2>&1; then
+  kset=$(command -v omarchy-kernel)
+  if [ -n "$kset" ] && sudo "$kset" set linux-omarchy; then
+    sudo env OMARCHY_ALLOW_DIRECT_PACMAN=1 pacman -R --noconfirm linux-cachyos linux-cachyos-headers && ok "removed, linux-omarchy is the default"
+    c=$(command -v omarchy-boot-cmdline); [ -n "$c" ] && sudo "$c" unset hyprsidius-cachyos
+    b=$(command -v omarchy-boot-rebuild); [ -n "$b" ] && sudo "$b"
+  else warn "couldn't switch to linux-omarchy, so the CachyOS kernel was kept"; fi
+else ok "not installed"; fi
+
 say "Scheduler"
 sudo systemctl disable --now scx_loader.service >/dev/null 2>&1 && ok "scx_loader off (back to BORE)"
 grep -q hyprsidius-tweaks /etc/scx_loader/config.toml 2>/dev/null && sudo rm -f /etc/scx_loader/config.toml
@@ -173,6 +214,7 @@ f="$HOME/.config/environment.d/gaming.conf"
 
 say "zram and zswap"
 sudo rm -f /etc/tmpfiles.d/hyprsidius-zswap.conf && ok "zswap setting removed (default again after reboot)"
+sudo rm -f /etc/systemd/zram-generator.conf.d/99-hyprsidius.conf /etc/sysctl.d/zz-z-hyprsidius.conf && ok "zram and swappiness back to Omarchy's (after reboot)"
 if grep -q hyprsidius-tweaks /etc/systemd/zram-generator.conf 2>/dev/null; then
   sudo rm -f /etc/systemd/zram-generator.conf && sudo systemctl daemon-reload && ok "zram config removed (gone after reboot)"
 fi
@@ -204,4 +246,36 @@ pub const UNDO_TAIL: &str = r####"
 echo
 echo "Installed packages (cachyos-settings, gaming-meta, ...) stay; remove them with pacman if you want."
 echo "Reboot to finish. Log: $LOG"
+"####;
+/// Omarchy: its own signed kernel is what Easy Anti-Cheat accepts, so only clear the way and hand over.
+pub const EAC_OMARCHY: &str = r####"#!/usr/bin/env bash
+set -uo pipefail
+sb=$(command -v omarchy-security-secure-boot)
+[ -n "$sb" ] || { echo "Update Omarchy to 4.6 or newer first (omarchy update)."; exit 1; }
+echo "Fortnite on Omarchy needs Omarchy's Secure Boot and its own kernel."
+echo "  - Turn on TPM and IOMMU in the BIOS."
+echo "  - Older installs move to systemd-boot: one-way, and old snapshots are deleted."
+echo "  - MSI: Security > Secure Boot > Custom > Key Management > Delete All Secure Boot Variables."
+echo "  - Suspend BitLocker first if you dual boot Windows. Hibernation stops working."
+read -r -p "Continue? [y/N] " a; [[ "$a" == [yY]* ]] || exit 0
+if pacman -Qq linux-cachyos >/dev/null 2>&1; then
+  echo "The CachyOS kernel isn't signed for Secure Boot, so it has to go."
+  read -r -p "Remove it and use linux-omarchy? [y/N] " a; [[ "$a" == [yY]* ]] || exit 0
+  sudo "$(command -v omarchy-kernel)" set linux-omarchy || exit 1
+  sudo env OMARCHY_ALLOW_DIRECT_PACMAN=1 pacman -R --noconfirm linux-cachyos linux-cachyos-headers || exit 1
+  sudo "$(command -v omarchy-boot-cmdline)" unset hyprsidius-cachyos
+  sudo "$(command -v omarchy-boot-rebuild)" || exit 1
+fi
+"$sb"
+echo; echo "Then install Epic Games from Omarchy's menu: Install > Gaming > Epic Games."
+"####;
+/// CachyOS: the official eac-setup from cachyos-settings installs linux-cachyos-eac and everything it needs.
+pub const EAC_CACHY: &str = r####"#!/usr/bin/env bash
+set -uo pipefail
+echo "Sets up linux-cachyos-eac for Fortnite and other Easy Anti-Cheat v2 games."
+echo "Needs UEFI, TPM 2.0 and IOMMU on. It may ask you to put Secure Boot in Setup Mode in the BIOS;"
+echo "after that, run this again. Your normal kernel stays the default."
+sudo pacman -Syu --needed cachyos-settings || exit 1
+command -v eac-setup >/dev/null || { echo "eac-setup is missing: cachyos-settings 1.4.4 or newer is needed."; exit 1; }
+sudo eac-setup
 "####;

@@ -108,6 +108,13 @@ impl Page for Vpn {
 }
 
 // ================================================================ Tweaks
+fn eac_section(os: &str) -> Value {
+    let (title, how) = if os == O::OMARCHY { ("Omarchy Secure Boot", "Uses Omarchy's signed kernel, which Easy Anti-Cheat accepts. linux-cachyos-eac would clash with Omarchy's boot setup, so it isn't used here.") }
+                       else { ("linux-cachyos-eac", "CachyOS's signed EAC kernel and its dependencies, added as a separate boot entry.") };
+    sec("Fortnite and Easy Anti-Cheat", vec![info("eac_i", title, how, vec![("actions", json!([actl("eac", "Set up")]))])],
+        "Separate from the one-click setup: it needs steps in your BIOS.", vec![])
+}
+
 fn cursor_section() -> Value {
     let cur = O::current(&C::load_config());
     let on = TW::cursor_in_use(&cur);
@@ -131,7 +138,10 @@ impl Page for Tweaks {
         if cur != O::OMARCHY {
             let msg = if cur == O::BAZZITE { "Bazzite ships its own gaming tuning and updates as a whole image; changing it by hand isn't supported. Nothing to add." }
                       else { "CachyOS already ships this tuning (repos, kernel, schedulers, zram). Nothing to add." };
-            return vec![sec("Tweaks", vec![head, note("none", &format!("No tweaks for {}", O::label(&cur)), msg, false, None)], desc, vec![]), cursor_section()];
+            let mut v_ = vec![sec("Tweaks", vec![head, note("none", &format!("No tweaks for {}", O::label(&cur)), msg, false, None)], desc, vec![])];
+            if cur != O::BAZZITE { v_.push(eac_section(&cur)); }
+            v_.push(cursor_section());
+            return v_;
         }
         let mut out = vec![sec("Tweaks", vec![head], desc, vec![])];
         if det != O::OMARCHY {
@@ -141,8 +151,9 @@ impl Page for Tweaks {
         let mut rows: Vec<Value> = TW::TWEAKS.iter().map(|(k, t, dd)| check(&format!("tw:{}", k), t, py::truthy(&v(&self.d, &format!("tw:{}", k), json!(DEFAULT_ON.contains(k)))), dd, true, None, None)).collect();
         rows.push(choice("sched", "Scheduler at boot", &TW::SCHED_MODES.iter().map(|x| x.1.to_string()).collect::<Vec<_>>(), py::int(&v(&self.d, "sched", json!(0))), "", true, None, None));
         rows.push(note("lo", "Steam launch option", "After the tweaks, set each game's launch option to game-performance %command% (Steam > game > Properties). It holds performance mode while the game runs.", false, None));
-        rows.push(buttons("tb", vec![bi("copylo", "Copy launch option", None), bi("run", "Run selected tweaks", Some("primary"))]));
-        out.push(sec("CachyOS performance stack", rows, "From your cachyos-on-omarchy guide, without the kernel and boot steps. Takes a snapshot first if snapper is set up. Steps already done are skipped.", vec![]));
+        rows.push(buttons("tb", vec![bi("copylo", "Copy launch option", None), bi("run", "Set up performance stack", Some("primary"))]));
+        out.push(sec("CachyOS performance stack", rows, "From your cachyos-on-omarchy guide. One click, one password, one reboot at the end. Installs what it needs and takes a snapshot first.", vec![]));
+        out.push(eac_section(&cur));
         let (st, detail) = TW::folio_state();
         if st != "missing" {
             let mut acts_ = vec![];
@@ -155,7 +166,7 @@ impl Page for Tweaks {
         }
         out.push(sec("Undo", vec![switch("repos", "Also remove the CachyOS repos", py::truthy(&v(&self.d, "repos", json!(false))), "Goes back to Arch builds of every package (a big download, like the first run)", true),
                                   buttons("ub", vec![bi("undo", "Undo tweaks", Some("danger"))])],
-            "Turns the scheduler, zram, zswap, shader cache, VRR and ananicy changes back. Installed packages stay. Takes a snapshot first.", vec![]));
+            "Turns the scheduler, zram, zswap, shader cache, VRR, ananicy and CachyOS kernel changes back. Other packages stay. Takes a snapshot first.", vec![]));
         out.push(cursor_section());
         out
     }
@@ -169,6 +180,7 @@ impl Page for Tweaks {
                 let term = TW::run(&sel, TW::SCHED_MODES[py::int(&v(&self.d, "sched", json!(0))) as usize].0);
                 toast_quiet(match term { Some(t) => format!("Running in {}. Enter your password there.", t), None => "No terminal found. Install kitty or foot.".into() })
             }
+            "eac" => { let t = TW::eac_run(&O::current(&C::load_config())); in_term(t, "Setting up Easy Anti-Cheat") }
             "copylo" => res_kw(Some("Copied: game-performance %command%".into()), false, vec![("copy", json!("game-performance %command%"))]),
             "folio" => {
                 self.folio_busy = true;
