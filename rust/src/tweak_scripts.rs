@@ -17,6 +17,38 @@ has(){ pacman -Qq "$1" >/dev/null 2>&1; }
 inrepo(){ pacman -Si "$1" >/dev/null 2>&1; }
 # answers pacman's questions with "yes" (a limited supply, so an unexpected menu can't loop forever)
 answer_yes(){ yes 2>/dev/null | head -n 400 | "$@"; local rc=${PIPESTATUS[2]}; return "$rc"; }
+# A full update that leaves out whatever would break it, instead of stopping.
+# Never leaves out the pieces everything else is built on.
+update_all(){
+  local out try dep pkg repo new again=0; local extra=() skip=()
+  out=$(mktemp)
+  for try in $(seq 20); do
+    if answer_yes sudo env LC_ALL=C OMARCHY_ALLOW_DIRECT_PACMAN=1 pacman -Syyu --overwrite '/usr/share/omarchy/*' "${skip[@]/#/--ignore=}" "${extra[@]}" 2>&1 | tee "$out"; then
+      [ "${#skip[@]}" = 0 ] || note "left out of this update, so it could finish: ${skip[*]}"
+      rm -f "$out"; return 0
+    fi
+    new=0
+    # "kind package": A = a dependency to take from CachyOS, or else leave out its partner
+    while read -r dep pkg; do
+      if [ "$dep" != - ]; then
+        repo=$(LC_ALL=C pacman -Si "$dep" 2>/dev/null | sed -n 's/^Repository *: *//p' | head -1)
+        if [[ "$repo" == cachyos* && " ${extra[*]} " != *" $repo/$dep "* ]]; then extra+=("$repo/$dep"); new=1; continue; fi
+      fi
+      [[ "$pkg" =~ ^(glibc|lib32-glibc|gcc-libs|pacman|systemd|filesystem|linux.*)$ ]] && continue
+      [[ " ${skip[*]} " == *" $pkg "* ]] || { skip+=("$pkg"); new=1; printf '  -- leaving out %s\n' "$pkg"; }
+    done < <(sed -nE \
+        -e "s/^:: installing ([^ ]+) .*breaks dependency '[^']*' required by ([^ ]+).*/\2 \1/p" \
+        -e "s/^:: (removing [^ ]+ breaks|unable to satisfy) dependency '[^']*' required by ([^ ]+).*/\2 \2/p" \
+        -e 's/^:: (.+)-[^- ]+-[^- ]+ and .+ are in conflict.*/- \1/p' \
+        -e 's/^([^ :]+): \/.* exists in filesystem.*/- \1/p' "$out" | sort -u)
+    # a download that failed gets one more go
+    if [ "$new" = 0 ]; then
+      { [ "$again" = 0 ] && grep -qE 'failed retrieving|failed to synchronize' "$out"; } || break
+      again=1
+    fi
+  done
+  rm -f "$out"; return 1
+}
 efi_on(){ [ "$(od -An -t u1 -j4 -N1 "/sys/firmware/efi/efivars/$1-8be4df61-93ca-11d2-aa0d-00e098032b8c" 2>/dev/null | tr -d ' ')" = 1 ]; }
 boot_backend(){ omarchy-boot-backend 2>/dev/null; }
 # The firmware may start one of Omarchy's own images directly, skipping the Limine menu
@@ -57,7 +89,7 @@ if grep -q '^\[cachyos' /etc/pacman.conf; then
 else
   has tealdeer && { PAC -Rns --noconfirm tealdeer && ok "removed tealdeer (conflicts with CachyOS's tldr)"; }
   # a fully updated system first, so stale package lists can't break the steps below
-  answer_yes PAC -Syu --overwrite '/usr/share/omarchy/*' || note "update before adding the repos didn't finish"
+  update_all || note "update before adding the repos didn't finish"
   # the signing key: try the other port if the usual one is blocked
   for ks in hkp://keyserver.ubuntu.com:80 hkps://keyserver.ubuntu.com; do
     sudo pacman-key --list-keys F3B607488DB35A47 >/dev/null 2>&1 && break
@@ -80,21 +112,7 @@ if [ "$STOP_PKGS" = 0 ]; then
   say "Repo order: CachyOS first, then Omarchy, then Arch, multilib on"
   sudo "$HS_BIN" --pacman-order /etc/pacman.conf || warn "could not reorder /etc/pacman.conf"
   say "Updating to CachyOS builds (large download)"
-  # if a CachyOS library is newer than the program installed here needs, take that program from CachyOS too
-  out=$(mktemp); extra=(); updated=0
-  for try in 1 2 3 4 5; do
-    if answer_yes PAC -Syyu --overwrite '/usr/share/omarchy/*' "${extra[@]}" 2>&1 | tee "$out"; then updated=1; break; fi
-    new=0
-    while read -r dep; do
-      repo=$(LC_ALL=C pacman -Si "$dep" 2>/dev/null | sed -n 's/^Repository *: *//p' | head -1)
-      [[ "$repo" == cachyos* ]] || continue
-      [[ " ${extra[*]} " == *" $repo/$dep "* ]] || { extra+=("$repo/$dep"); new=1; }
-    done < <(sed -nE "s/.*(breaks dependency|unable to satisfy dependency) '[^']*' required by ([^ ]+).*/\2/p" "$out" | sort -u)
-    [ "$new" = 1 ] || break
-    printf '  -- trying again with matching builds: %s\n' "${extra[*]}"
-  done
-  rm -f "$out"
-  if [ "$updated" = 1 ]; then ok "system updated"; else warn "update stopped; see the errors at the end"; STOP_PKGS=1; fi
+  if update_all; then ok "system updated"; else warn "update stopped; see the errors at the end"; STOP_PKGS=1; fi
   command -v omarchy-migrate >/dev/null && { omarchy-migrate || warn "omarchy-migrate reported a problem"; }
   n=$(pacman -Sl cachyos cachyos-znver4 cachyos-core-znver4 cachyos-extra-znver4 2>/dev/null | grep -c '\[installed\]')
   ok "$n installed packages now come from CachyOS"
@@ -179,7 +197,7 @@ else warn "no ~/.config/hypr folder"; fi
 pub const SYNC: &str = r####"
 if [ "$STOP_PKGS" = 0 ]; then
   say "System update (a kernel needs current packages)"
-  if answer_yes PAC -Syu --overwrite '/usr/share/omarchy/*'; then ok "system updated"; else warn "update stopped; run 'omarchy update' to see why"; STOP_PKGS=1; fi
+  if update_all; then ok "system updated"; else warn "update stopped; run 'omarchy update' to see why"; STOP_PKGS=1; fi
 fi
 "####;
 pub const STEP_KERNEL: &str = r####"

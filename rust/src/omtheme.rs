@@ -7,13 +7,15 @@ use std::path::{Path, PathBuf};
 pub const NAME: &str = "hyprsidius";
 
 /// The design colours, made for an aqua wallpaper (accent hue about 182 degrees).
-const BASE: [(&str, &str); 28] = [
+const BASE: [(&str, &str); 33] = [
     ("accent", "6ec8cc"), ("selection", "202d2f"), ("muted", "4a5d60"), ("splash_accent", "6ec8cc"), ("splash_foreground", "e4ebeb"),
     ("background", "010405"), ("dark_background", "010405"), ("darker_background", "000203"), ("lighter_background", "080f10"),
     ("foreground", "e4ebeb"), ("dark_foreground", "829194"), ("light_foreground", "cdd8d9"), ("bright_foreground", "f4f9f9"),
     ("red", "ff7d88"), ("yellow", "efc27a"), ("orange", "f0a27a"), ("green", "8ed9a0"), ("cyan", "6ec8cc"), ("blue", "78aecb"),
     ("magenta", "a9a6d8"), ("brown", "8a6a55"), ("bright_red", "ff9aa2"), ("bright_yellow", "f7d39a"), ("bright_green", "a9e8b8"),
     ("bright_cyan", "93dde0"), ("bright_blue", "9cc8df"), ("bright_magenta", "c2bfea"), ("cursor", "6ec8cc"),
+    // app and dock icons: without these Omarchy picks its own reds and oranges
+    ("icon_main", "6ec8cc"), ("icon_main_end", "3f8f96"), ("icon_mark", "cdd8d9"), ("icon_red", "93dde0"), ("icon_orange", "93dde0"),
 ];
 /// Meanings (error, warning, success) keep their colour whatever the wallpaper.
 const FIXED: [&str; 9] = ["red", "yellow", "orange", "green", "brown", "bright_red", "bright_yellow", "bright_green", "magenta"];
@@ -98,11 +100,24 @@ pub fn sync(take: bool) -> Result<bool, String> {
         if !to.exists() { let _ = std::fs::write(to, &bytes); }
     }
     std::fs::write(dir.join("colors.toml"), colours(&accent)).map_err(|e| e.to_string())?;
+    // browsers build a whole toolbar palette from one seed: a true grey keeps it from turning teal
+    std::fs::write(dir.join("chromium.theme"), "16,16,16\n").map_err(|e| e.to_string())?;
     if !sys::run_ok(&["env", "OMARCHY_THEME_SKIP_BACKGROUND=1", "omarchy-theme-set", NAME]) {
         return Err("omarchy-theme-set failed".into());
     }
+    quiet_bar();
     let _ = std::fs::write(key_file(), key);
     Ok(true)
+}
+
+/// Omarchy's bar draws modules that want attention in the error red: use the accent instead.
+fn quiet_bar() {
+    let cur = state_dir().join("theme");
+    let (Ok(toml), Ok(colors)) = (std::fs::read_to_string(cur.join("shell.toml")), std::fs::read_to_string(cur.join("colors.toml"))) else { return };
+    let pick = |k: &str| colors.lines().find_map(|l| l.strip_prefix(k)?.strip_prefix(" = ")).map(|v| v.trim().to_string());
+    let (Some(red), Some(accent)) = (pick("red"), pick("accent")) else { return };
+    let new: String = toml.lines().map(|l| if l.starts_with("active ") { l.replace(red.trim_matches('"'), accent.trim_matches('"')) } else { l.to_string() } + "\n").collect();
+    if new != toml && std::fs::write(cur.join("shell.toml"), new).is_ok() { sys::run_ok(&["omarchy-restart-shell"]); }
 }
 
 /// Go back to the theme you had before.
