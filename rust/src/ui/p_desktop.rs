@@ -35,7 +35,8 @@ fn ws_data() -> WsData {
     let mut extra: Vec<String> = obj(cfg.get("ws_behaviour")).keys().cloned().collect();
     extra.extend(obj(cfg.get("workspaces").and_then(|w| w.get("map"))).keys().cloned());
     extra.extend(homes.iter().map(|h| py::s(mget(h, "workspace"))));
-    let (cur, glob) = W::current(&extra);
+    let (mut cur, glob) = W::current(&extra);
+    cur.retain(|x| place::allowed(&x.0));
     let mons = ipc::list("monitors").into_iter().filter(|m| !gb(m, "disabled")).map(|m| gs(&m, "name")).collect();
     let names = W::sorted_ws(cur.iter().map(|x| x.0.clone()));
     WsData { cfg, homes, cur, glob, names, mons }
@@ -136,8 +137,7 @@ impl Workspaces {
                 let i = py::int(&self.dv(&format!("wm:{}", ws), json!(idx_of(&mon_names, &s).unwrap_or(0)))) as usize;
                 map.insert(ws.clone(), json!(mon_names[i.min(mon_names.len() - 1)]));
             }
-            c.insert("workspaces".into(), json!({"managed": py::truthy(&self.dv("wm_managed", w.get("managed").cloned().unwrap_or(json!(false)))),
-                "block": py::truthy(&self.dv("wm_block", w.get("block").cloned().unwrap_or(json!(true)))), "map": map}));
+            c.insert("workspaces".into(), json!({"managed": py::truthy(&self.dv("wm_managed", w.get("managed").cloned().unwrap_or(json!(false)))), "map": map}));
         }
         let mut msg = commit(&c, Some("Workspaces applied")).unwrap_or_default();
         place::place_workspaces(&C::load_config(), false);
@@ -166,11 +166,9 @@ impl Page for Workspaces {
             let prim = Some(gs(&Value::Object(cfg.clone()), "primary_monitor")).filter(|s| !s.is_empty()).unwrap_or(mon_names[0].clone());
             let wm = obj(w.get("map"));
             let start = if wm.is_empty() { place::noirglass_workspaces(&prim, &mon_names) } else { wm.clone() };
-            let all_ws = W::sorted_ws(W::DEFAULT_WORKSPACES.iter().map(|s| s.to_string()).chain(wm.keys().cloned()).collect::<std::collections::BTreeSet<_>>());
+            let all_ws = W::sorted_ws(W::DEFAULT_WORKSPACES.iter().map(|s| s.to_string()));
             self.all_ws = all_ws.clone();
-            let mut rows = vec![switch("wm_managed", "Manage workspace placement", managed, "", true),
-                switch("wm_block", "Only allow these workspaces", py::truthy(&self.dv("wm_block", w.get("block").cloned().unwrap_or(json!(true)))),
-                       "Blocks any other workspace (like 11, or 6 to 10 from key presses). Windows that land on one are sent to their monitor's own workspace at once. Needs the background service.", managed)];
+            let mut rows = vec![switch("wm_managed", "Manage workspace placement", managed, "", true)];
             for ws in &all_ws {
                 let c = start.get(ws).map(py::s).unwrap_or(prim.clone());
                 rows.push(choice(&format!("wm:{}", ws), &format!("Workspace {}", ws_label(ws)), &mon_names,
@@ -241,7 +239,7 @@ impl Page for Workspaces {
             rows.push(with(choice(&format!("addapp:{}", ws), "Add an app to open here", &opts, 0, "Open apps are listed first", true, None, None), ind()));
             rows.push(with(entry(&format!("addcls:{}", ws), "Or type its class name", "", "For example steam", "", true, Some("Add"), false), ind()));
         }
-        rows.push(entry("addws", "Add a workspace", "", "A number or a name", "", true, Some("Add"), false));
+        rows.push(note("wslock", "Locked to 1-5 and gaming", "No other workspace can be created. Windows that land on one go straight back.", false, None));
         out.push(sec0("Each workspace", rows));
         out
     }
@@ -278,17 +276,6 @@ impl Page for Workspaces {
                 self.add_home(&a, label.trim_end_matches(" (open now)"), &names)
             }
             "addcls" => { let n = py::s(value).trim().to_string(); if n.is_empty() { quiet() } else { self.add_home(&a, &n, &[n.clone()]) } }
-            "addws" => {
-                let n = py::s(value).trim().trim_start_matches("name:").to_string();
-                if !n.is_empty() {
-                    let mut c = C::load_config();
-                    let wb = c.entry("ws_behaviour").or_insert(json!({}));
-                    if wb.get(&n).is_none() { wb[&n] = json!({"managed": false}); }
-                    let _ = C::save_config(&c);
-                    self.open.insert(n);
-                }
-                ok()
-            }
             "save" => self.save(),
             _ => return None,
         })

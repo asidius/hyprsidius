@@ -264,8 +264,18 @@ pub fn build_lua(cfg: &Cfg, profile: Option<&str>) -> String {
     }
 
     // workspaces: which monitor each one lives on
-    let map = ws.get("map").and_then(|v| v.as_object()).cloned().unwrap_or_default();
-    if gb(&ws, "managed") && !map.is_empty() {
+    let map = crate::place::workspace_map(cfg, &ipc::current_monitor_names());
+    // only 1-5 and gaming: take away the keys for 6 to 10, and keep the service running to enforce it
+    out.push("-- Workspace lock".into());
+    for (i, n) in ["6", "7", "8", "9", "0"].iter().enumerate() {
+        for m in ["SUPER", "SUPER + SHIFT", "SUPER + SHIFT + ALT"] {
+            out.push(format!("pcall(hl.unbind, {})", lua_q(&format!("{} + code:{}", m, 15 + i))));
+            out.push(format!("pcall(hl.unbind, {})", lua_q(&format!("{} + {}", m, n))));
+        }
+    }
+    out.push(format!("pcall(hl.on, \"hyprland.start\", function() hl.exec_cmd({}) end)", lua_q(&command(&["--daemon"]))));
+    out.push("".into());
+    if !map.is_empty() {
         out.push("-- Workspaces".into());
         let order = wsbehave::sorted_ws(map.keys().cloned());
         let mut firsts: Vec<(String, String)> = vec![];
@@ -592,9 +602,8 @@ pub fn sync_steam_scale(cfg: &Cfg) {
 
 /// Waybar: write your workspace placement into its hyprland/workspaces module. True if it changed.
 pub fn sync_waybar_workspaces(cfg: &Cfg, reload: bool) -> bool {
-    let ws = cfg.get("workspaces").cloned().unwrap_or(json!({}));
-    let map = ws.get("map").and_then(|v| v.as_object()).cloned().unwrap_or_default();
-    if !gb(&ws, "managed") || map.is_empty() {
+    let map = crate::place::workspace_map(cfg, &ipc::current_monitor_names());
+    if map.is_empty() {
         return false;
     }
     let Some(path) = [paths::xdg_config().join("waybar/config.jsonc"), paths::xdg_config().join("waybar/config")].into_iter().find(|p| p.exists()) else { return false };

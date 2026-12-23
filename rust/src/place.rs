@@ -192,11 +192,36 @@ pub fn noirglass_workspaces(primary: &str, names: &[String]) -> Map<String, Valu
     m
 }
 
+/// The only workspaces that exist: 1-5 and gaming.
+pub fn allowed(name: &str) -> bool { crate::wsbehave::DEFAULT_WORKSPACES.contains(&name) }
+
+/// Which monitor each allowed workspace lives on: your placement if managed, else the Noir Glass layout.
+/// Every connected monitor gets at least one, so Hyprland never has a reason to make up another.
+pub fn workspace_map(cfg: &Cfg, names: &[String]) -> Map<String, Value> {
+    if names.is_empty() { return Map::new(); }
+    let ws = cfg.get("workspaces").cloned().unwrap_or(json!({}));
+    let prim = cfg.get("primary_monitor").map(py::s).filter(|p| names.contains(p)).unwrap_or_else(|| names[0].clone());
+    let mut map = noirglass_workspaces(&prim, names);
+    if gb(&ws, "managed") {
+        if let Some(mine) = ws.get("map").and_then(|v| v.as_object()) {
+            for (k, v) in mine.iter().filter(|(k, _)| allowed(k)) { map.insert(k.clone(), v.clone()); }
+        }
+    }
+    for n in names {
+        if map.values().any(|m| m.as_str() == Some(n.as_str())) { continue; }
+        let spare = ["5", "4", "3", "2", "1"].iter().find(|w| {
+            let on = py::s(&map[**w]);
+            !names.contains(&on) || map.values().filter(|m| m.as_str() == Some(on.as_str())).count() > 1
+        });
+        if let Some(w) = spare { map.insert(w.to_string(), json!(n)); }
+    }
+    map
+}
+
 /// Move existing workspaces onto their monitors now (rules only cover new workspaces).
 pub fn place_workspaces(cfg: &Cfg, login: bool) {
-    let ws = cfg.get("workspaces").cloned().unwrap_or(json!({}));
-    let map = ws.get("map").and_then(|v| v.as_object()).cloned().unwrap_or_default();
-    if !gb(&ws, "managed") || map.is_empty() {
+    let map = workspace_map(cfg, &ipc::current_monitor_names());
+    if map.is_empty() {
         return;
     }
     let connected: std::collections::HashSet<String> = ipc::current_monitor_names().into_iter().collect();
@@ -224,9 +249,8 @@ pub fn place_workspaces(cfg: &Cfg, login: bool) {
 
 /// Windows on a workspace you didn't assign go to that monitor's own workspace. Returns how many moved.
 pub fn tidy_workspaces(cfg: &Cfg, back: Option<&str>) -> usize {
-    let ws = cfg.get("workspaces").cloned().unwrap_or(json!({}));
-    let map = ws.get("map").and_then(|v| v.as_object()).cloned().unwrap_or_default();
-    if !gb(&ws, "managed") || map.is_empty() {
+    let map = workspace_map(cfg, &ipc::current_monitor_names());
+    if map.is_empty() {
         return 0;
     }
     let mut homes: Vec<(String, String)> = vec![];
@@ -242,7 +266,7 @@ pub fn tidy_workspaces(cfg: &Cfg, back: Option<&str>) -> usize {
         let name = py::s(config::get(&w, "name"));
         let mon = gs(&w, "monitor");
         let id = w.get("id").map(py::int).unwrap_or(0);
-        if map.contains_key(&name) || name.starts_with("special") || id <= 0 || home(&mon).is_none() {
+        if allowed(&name) || name.starts_with("special") || id == 0 || home(&mon).is_none() {
             continue;
         }
         stray.push((id, mon));

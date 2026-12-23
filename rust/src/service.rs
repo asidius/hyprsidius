@@ -268,11 +268,8 @@ fn start_service() -> Option<Arc<AtomicBool>> {
     // belt and braces: every second, send anything on an unassigned workspace home
     svc.every(1.0, |s| {
         let c = s.cfg();
-        let w = c.get("workspaces").cloned().unwrap_or(Value::Null);
-        if gb(&w, "managed") && w.get("block").map(py::truthy).unwrap_or(true) {
-            let n = place::tidy_workspaces(&c, s.last_ws().as_deref());
-            if n > 0 { log(&format!("workspace lock: swept {} window(s) off unassigned workspaces", n)); }
-        }
+        let n = place::tidy_workspaces(&c, s.last_ws().as_deref());
+        if n > 0 { log(&format!("workspace lock: swept {} window(s) off unassigned workspaces", n)); }
     });
 
     svc.cfg();
@@ -317,16 +314,12 @@ fn start_service() -> Option<Arc<AtomicBool>> {
             let lastp = parts.last().copied().unwrap_or("").to_string();
             match ev {
                 "workspacev2" => {
-                    let c = s.cfg();
-                    if c.get("workspaces").and_then(|w| w.get("map")).and_then(|m| m.as_object()).map(|m| m.contains_key(&lastp)).unwrap_or(false) {
+                    if place::allowed(&lastp) {
                         s.st.lock().unwrap().last_ws = Some(lastp);
                     }
                 }
                 "createworkspacev2" => {
-                    let c = s.cfg();
-                    let w = c.get("workspaces").cloned().unwrap_or(Value::Null);
-                    let mapped = w.get("map").and_then(|m| m.as_object()).map(|m| m.contains_key(&lastp)).unwrap_or(false);
-                    if gb(&w, "managed") && w.get("block").map(py::truthy).unwrap_or(true) && !mapped && !lastp.starts_with("special") {
+                    if !place::allowed(&lastp) && !lastp.starts_with("special") {
                         let n = recent.len();
                         let before = &recent[..n - 1];
                         log(&format!("workspace '{}' created right after: {}", lastp, before[before.len().saturating_sub(6)..].join(" | ")));

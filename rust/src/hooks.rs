@@ -74,7 +74,9 @@ pub fn post_install() {
     }
     if paths::rules_file().exists() { rules::sync_rules(&cfg, false); }
     std::thread::sleep(std::time::Duration::from_millis(500));
-    if (was_running || sys::has_autostart()) && std::env::var_os("HYPRLAND_INSTANCE_SIGNATURE").is_some() { sys::start_daemon(); }
+    // always on: the service holds the workspace lock
+    let _ = was_running;
+    if std::env::var_os("HYPRLAND_INSTANCE_SIGNATURE").is_some() { sys::start_daemon(); }
     else if had_tray { sys::start_tray(); }
     fix_theme_gtk4();
     fix_theme_gtk4_blur();

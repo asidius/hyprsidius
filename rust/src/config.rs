@@ -237,7 +237,10 @@ pub fn load_config() -> Cfg {
     setdefault(&mut cfg, "ws_behaviour", json!({}));
     setdefault(&mut cfg, "app_homes", json!([]));
     setdefault(&mut cfg, "mouse", json!({"managed": false}));
-    let w = merged(json!({"managed": false, "map": {}, "block": true}), cfg.get("workspaces"));
+    let mut w = merged(json!({"managed": false, "map": {}}), cfg.get("workspaces"));
+    // only 1-5 and gaming exist: forget anything saved for another one
+    if let Some(m) = w.get_mut("map").and_then(|m| m.as_object_mut()) { m.retain(|k, _| crate::place::allowed(k)); }
+    if let Some(m) = cfg.get_mut("ws_behaviour").and_then(|m| m.as_object_mut()) { m.retain(|k, _| crate::place::allowed(k)); }
     cfg.insert("workspaces".into(), w);
     cfg.insert("version".into(), json!(ver.max(CONFIG_VERSION)));
     cfg
