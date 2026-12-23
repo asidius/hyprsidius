@@ -274,6 +274,7 @@ pub fn build_lua(cfg: &Cfg, profile: Option<&str>) -> String {
         }
     }
     out.push(format!("pcall(hl.on, \"hyprland.start\", function() hl.exec_cmd({}) end)", lua_q(&command(&["--daemon"]))));
+    out.push(OMARCHY_GLOBAL_WORKSPACES.into());
     out.push("".into());
     if !map.is_empty() {
         out.push("-- Workspaces".into());
@@ -600,8 +601,50 @@ pub fn sync_steam_scale(cfg: &Cfg) {
     let _ = std::fs::write(&mine, out.join("\n") + &format!("\n{}\n", marker));
 }
 
+/// Newer Omarchy gives every monitor its own block of workspaces (11-20 on the second) and rearranges them on
+/// each reload. Turn that off and point Super+1..5 at the one shared set.
+const OMARCHY_GLOBAL_WORKSPACES: &str = r#"if o and o.workspaces then
+  o.workspaces.reconcile = function() end
+  o.workspaces.workspace_id = function(_, slot) return slot end
+  for n = 1, 5 do
+    local key, ws = "code:" .. (n + 9), tostring(n)
+    for mods, what in pairs({ ["SUPER"] = hl.dsp.focus({ workspace = ws }),
+      ["SUPER + SHIFT"] = hl.dsp.window.move({ workspace = ws }),
+      ["SUPER + SHIFT + ALT"] = hl.dsp.window.move({ workspace = ws, follow = false }) }) do
+      pcall(hl.unbind, mods .. " + " .. key)
+      pcall(o.bind, mods .. " + " .. key, "Workspace " .. ws, what)
+    end
+  end
+  -- moving a whole workspace to another monitor would renumber it
+  for _, dir in ipairs({ "LEFT", "RIGHT", "UP", "DOWN" }) do pcall(hl.unbind, "SUPER + SHIFT + ALT + " .. dir) end
+end"#;
+
+/// Omarchy's shell bar draws 1-5 on every screen: swap in a widget that shows each monitor's own.
+pub fn sync_omarchy_bar() {
+    if crate::sys::which("omarchy").is_none() { return; }
+    let conf = paths::xdg_config().join("omarchy");
+    let dir = conf.join("plugins/hyprsidius.workspaces");
+    let files = [("manifest.json", include_str!("../../app/omarchy-bar/manifest.json")), ("Widget.qml", include_str!("../../app/omarchy-bar/Widget.qml"))];
+    let mut changed = false;
+    for (name, body) in files {
+        if std::fs::read_to_string(dir.join(name)).map(|t| t == body).unwrap_or(false) { continue; }
+        if std::fs::create_dir_all(&dir).and_then(|_| std::fs::write(dir.join(name), body)).is_err() { return; }
+        changed = true;
+    }
+    let shell = std::fs::read_to_string(conf.join("shell.json")).unwrap_or_default();
+    let ours = shell.contains("hyprsidius.workspaces");
+    if ours && !changed { return; }
+    crate::sys::run_ok(&["omarchy-shell", "shell", "rescanPlugins"]);
+    if !ours { crate::sys::run_ok(&["omarchy", "plugin", "enable", "hyprsidius.workspaces", "--before", "omarchy.workspaces"]); }
+    // only drop theirs once ours is really on the bar
+    if std::fs::read_to_string(conf.join("shell.json")).unwrap_or_default().contains("hyprsidius.workspaces") {
+        crate::sys::run_ok(&["omarchy", "plugin", "disable", "omarchy.workspaces"]);
+    }
+}
+
 /// Waybar: write your workspace placement into its hyprland/workspaces module. True if it changed.
 pub fn sync_waybar_workspaces(cfg: &Cfg, reload: bool) -> bool {
+    sync_omarchy_bar();
     let map = crate::place::workspace_map(cfg, &ipc::current_monitor_names());
     if map.is_empty() {
         return false;

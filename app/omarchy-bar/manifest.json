@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "id": "hyprsidius.workspaces",
+  "name": "Workspaces (Hyprsidius)",
+  "version": "1.0.0",
+  "author": "Hyprsidius",
+  "description": "Only workspaces 1-5 and gaming, each on its own monitor's bar",
+  "kinds": ["bar-widget"],
+  "entryPoints": { "barWidget": "Widget.qml" },
+  "barWidget": { "displayName": "Workspaces (Hyprsidius)", "category": "Compositor", "allowMultiple": false, "defaultSection": "left" }
+}
