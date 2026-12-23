@@ -82,11 +82,28 @@ impl Apps {
     }
 }
 
+fn asimusic_section() -> Value {
+    let inst = crate::asimusic::installed();
+    let bar = if inst { vec![bi("asi:remove", "Remove", Some("danger")), bi("asi:open", "Open", None)] } else { vec![bi("asi:install", "Install", Some("primary"))] };
+    sec("AsiMusic", vec![info("asi", if inst { "Installed" } else { "Not installed" }, "Its own window and sign-in; passkeys and media keys work", vec![("icon", json!(crate::paths::app_dir().join("icons/asimusic.png").to_string_lossy()))]), buttons("asib", bar)],
+        "YouTube Music as its own app. Uses Chromium from the official repos.", vec![])
+}
+
+fn asimusic_act(cx: &mut Cx, rid: &str) -> Option<Value> {
+    Some(match rid {
+        "asi:install" => { let r = crate::asimusic::install(); cx.job(); toast(r.1) }
+        "asi:remove" => { crate::asimusic::remove(); toast("AsiMusic removed") }
+        "asi:open" => { crate::asimusic::open(); quiet() }
+        _ => return None,
+    })
+}
+
 impl Page for Apps {
     crate::page_common!();
     fn sections(&mut self, _cx: &mut Cx) -> Vec<Value> {
         let cfg = C::load_config();
         let mut out = vec![sec0("", vec![note("intro", "One-click installs", "Packages come from the official repos with pacman whenever they're there; the AUR is only used for packages the repos don't have.", false, None)])];
+        out.push(asimusic_section());
         let all = apps::apps();
         for a in &all {
             if gb(a, "simple") { continue; }
@@ -120,6 +137,7 @@ impl Page for Apps {
     }
 
     fn act(&mut self, cx: &mut Cx, rid: &str, value: &Value) -> Option<Value> {
+        if let Some(r) = asimusic_act(cx, rid) { return Some(r); }
         let a = arg(rid).to_string();
         Some(match h(rid).as_str() {
             "install" => go(cx, &a, "install"),
@@ -457,9 +475,12 @@ impl Page for KdeApps {
             check(&format!("k:{}", a.id), a.name, py::truthy(&v(&self.d, &format!("k:{}", a.id), json!(!have && !blocked))),
                   &format!("{}{}", if have { "Installed · " } else { "" }, a.summary), !blocked, None, None)
         }).collect();
-        vec![sec("Your apps", rows, how, vec![actp("kinstall", "Install selected")])]
+        let mut out = vec![sec("Your apps", rows, how, vec![actp("kinstall", "Install selected")])];
+        if cur != O::BAZZITE { out.push(asimusic_section()); }
+        out
     }
     fn act(&mut self, cx: &mut Cx, rid: &str, _value: &Value) -> Option<Value> {
+        if let Some(r) = asimusic_act(cx, rid) { return Some(r); }
         if rid != "kinstall" { return None; }
         let cur = O::current(&C::load_config());
         let ids: Vec<String> = kde::KDE_APPS.iter().filter(|a| {

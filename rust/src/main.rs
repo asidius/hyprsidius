@@ -2,6 +2,7 @@
 
 mod actions;
 mod apps;
+mod asimusic;
 mod config;
 mod defaults;
 mod hooks;
