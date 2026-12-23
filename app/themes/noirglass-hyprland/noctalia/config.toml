@@ -108,9 +108,9 @@ end    = ["media", "tray", "network", "bluetooth", "volume", "notifications", "s
 [widget.launcher]
 glyph = "noctalia"
 
-# clock: icon, 24h time, icon, short date (e.g. Thu, 13 Mar); the full date shows on hover
+# clock: 24h time and short date (inline icons render too small to read) (e.g. Thu, 13 Mar); the full date shows on hover
 [widget.clock]
-format = " {:%H:%M}   {:%a, %d %b}"
+format = "{:%H:%M}  ·  {:%a, %d %b}"
 tooltip_format = "{:%A, %d %B %Y}"
 
 # workspaces: plain faint numbers, the active one a bit brighter
