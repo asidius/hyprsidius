@@ -532,6 +532,8 @@ impl Page for NoirGlass {
         let mut rows = vec![info("st", if inst { "Installed" } else { "Not installed" }, "Log out and back in after installing or removing it", vec![("icon", json!("color-select-symbolic|preferences-desktop-appearance-symbolic"))])];
         if bz { rows.push(note("bz", "Bazzite takes two runs", "System packages are layered with rpm-ostree. Install, reboot, then press Install again: the second run switches the blur and corner effects on.", false, None)); }
         let dv = |k: &str| py::truthy(&v(&self.d, k, json!(true)));
+        let ice = py::int(&v(&self.d, "look", json!(if kde::blackice_installed() { 1 } else { 0 }))) == 1;
+        rows.push(choice("look", "Theme", &strs(&["Noir Glass", "Black ICE"]), if ice { 1 } else { 0 }, "Black ICE is Noir Glass in teal and near-black. Press Install to apply", true, None, None));
         rows.push(switch("panels", "Set up the panels", dv("panels"), "Top bar and floating dock. Off keeps your panels and widgets", true));
         rows.push(switch("lock", "Noir Glass lock screen", dv("lock"), "Smooth blurred lock screen. Off keeps KDE's own", true));
         rows.push(switch("login", "Theme the login screen", dv("login"), "Asks for your password in the terminal", true));
@@ -564,7 +566,8 @@ impl Page for NoirGlass {
         Some(match rid {
             "install" => {
                 let dv = |k: &str| py::truthy(&v(&self.d, k, json!(true)));
-                let t = kde::install_noirglass(&cur, dv("panels"), dv("lock"), dv("login"), dv("pkgs"));
+                let ice = py::int(&v(&self.d, "look", json!(if kde::blackice_installed() { 1 } else { 0 }))) == 1;
+                let t = kde::install_look(&cur, ice, dv("panels"), dv("lock"), dv("login"), dv("pkgs"));
                 cx.job();
                 in_term(t, "Installing")
             }

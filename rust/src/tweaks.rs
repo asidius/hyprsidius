@@ -298,7 +298,7 @@ pub fn newpc_script(os: &str, keys: &[&str]) -> String {
                 let _ = std::fs::write(&p, crate::myterm::apply_script(os));
                 out.push(format!("bash {} || warn 'terminal setup reported problems'", shquote(&p.to_string_lossy())));
             }
-            _ => out.push(format!("(cd {} && bash ./install.sh) || warn 'Noir Glass reported problems'", shquote(&crate::kde::theme_dir(os).to_string_lossy()))),
+            _ => out.push(format!("(cd {} && bash ./install.sh) || warn 'Noir Glass reported problems'", shquote(&(if crate::kde::blackice_installed() { crate::kde::blackice_dir(os) } else { crate::kde::theme_dir(os) }).to_string_lossy()))),
         }
     }
     out.push("echo".into());

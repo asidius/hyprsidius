@@ -1,0 +1,14 @@
+{
+    "KPlugin": {
+        "Authors": [ { "Name": "PT Dev" } ],
+        "Category": "",
+        "Description": "Black ICE: black frosted Plasma style",
+        "EnabledByDefault": true,
+        "Id": "BlackICE",
+        "License": "LGPL",
+        "Name": "Black ICE",
+        "Version": "1.2",
+        "Website": ""
+    },
+    "X-Plasma-API": "5.0"
+}

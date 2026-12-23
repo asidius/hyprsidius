@@ -1,0 +1,25 @@
+{
+    "KPackageStructure": "aurorae",
+    "KPlugin": {
+        "Authors": [
+            {
+                "Name": "PT Dev"
+            },
+            {
+                "Name": "Vince Liuice (WhiteSur base)"
+            }
+        ],
+        "Category": "Plasma 6 Window Decorations",
+        "ServiceTypes": [
+            "aurorae"
+        ],
+        "EnabledByDefault": true,
+        "Name": "Black ICE",
+        "Description": "Monochrome frosted window decoration",
+        "Id": "BlackICE",
+        "License": "GPL v3",
+        "Version": "1.0",
+        "X-KDE-PluginInfo-blur": true,
+        "X-KPackage-Dependencies": []
+    }
+}

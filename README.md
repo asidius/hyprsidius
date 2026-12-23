@@ -6,8 +6,8 @@ One app to set up my PCs, whichever OS they run. It detects the setup and shows 
 |---|---|
 | Omarchy | Hyprland tools (windows, scenes, workspaces, monitors, keybinds, ...), Tweaks (one-click CachyOS performance stack: full, with the CachyOS and Easy Anti-Cheat kernels, or without kernel changes), System |
 | CachyOS Hyprland | Hyprland tools, Noir Glass for Hyprland, System |
-| CachyOS KDE | Noir Glass 1.6.6 for KDE + border settings, apps (pacman/AUR), Gaming, Terminal, System |
-| Bazzite KDE | Noir Glass 1.6.6 Bazzite edition + border settings, apps (Flathub, Homebrew, rpm-ostree), Terminal, System |
+| CachyOS KDE | Noir Glass 1.6.6 or Black ICE for KDE + border settings, apps (pacman/AUR), Gaming, Terminal, System |
+| Bazzite KDE | Noir Glass 1.6.6 or Black ICE, Bazzite edition + border settings, apps (Flathub, Homebrew, rpm-ostree), Terminal, System |
 
 System (every setup): **Replug USB** cuts every USB device off for a few seconds and connects it again
 (fixes USB audio dongles that come up quiet after a shutdown), optionally after every login.

@@ -16,6 +16,22 @@ const R: &str = "Round-Corners";
 
 fn edition(os: &str) -> &'static str { if os == BAZZITE { "noirglass-kde-bazzite" } else { "noirglass-kde-cachy" } }
 
+pub fn blackice_dir(os: &str) -> PathBuf { paths::app_dir().join("themes").join(edition(os).replace("noirglass", "blackice")) }
+
+pub fn blackice_installed() -> bool { data().join("aurorae/themes/BlackICE").is_dir() }
+
+/// Install one of the two looks; the other one is removed first, so they don't stack.
+pub fn install_look(os: &str, black_ice: bool, panels: bool, lock: bool, login: bool, pkgs: bool) -> Option<String> {
+    let other = if black_ice { (data().join("aurorae/themes/NoirGlass").is_dir(), theme_dir(os)) } else { (blackice_installed(), blackice_dir(os)) };
+    let first = if other.0 { format!("(cd {} && bash ./uninstall.sh); ", shquote(&other.1.to_string_lossy())) } else { String::new() };
+    let d = if black_ice { blackice_dir(os) } else { theme_dir(os) };
+    let flags: Vec<&str> = [("--no-panels", !panels), ("--stock-lock", !lock), ("--no-login", !login), ("--no-pkgs", !pkgs)]
+        .iter().filter(|(_, on)| *on).map(|(f, _)| *f).collect();
+    let tail = if os == BAZZITE { "echo; echo 'Bazzite: if packages were layered, reboot, then press Install again in Hyprsidius to switch the blur and corner effects on.'" } else { "true" };
+    sys::run_in_terminal(&format!("{}cd {} && bash ./install.sh {}; {}; echo; echo 'Log out and back in once.'; read -r -p 'Press Enter to close. ' _",
+                                  first, shquote(&d.to_string_lossy()), flags.join(" "), tail))
+}
+
 pub fn theme_dir(os: &str) -> PathBuf {
     let mine = user_themes().join(edition(os));
     if mine.join("install.sh").exists() { mine } else { paths::app_dir().join("themes").join(edition(os)) }
@@ -105,20 +121,12 @@ pub fn import_zip(path: &str, os: &str) -> (bool, String) {
 pub fn drop_import(os: &str) { let _ = std::fs::remove_dir_all(user_themes().join(edition(os))); }
 
 pub fn noirglass_installed() -> bool {
-    data().join("aurorae/themes/NoirGlass").is_dir() && data().join("plasma/desktoptheme/NoirGlass").is_dir()
-}
-
-pub fn install_noirglass(os: &str, panels: bool, lock: bool, login: bool, pkgs: bool) -> Option<String> {
-    let d = theme_dir(os);
-    let flags: Vec<&str> = [("--no-panels", !panels), ("--stock-lock", !lock), ("--no-login", !login), ("--no-pkgs", !pkgs)]
-        .iter().filter(|(_, on)| *on).map(|(f, _)| *f).collect();
-    let tail = if os == BAZZITE { "echo; echo 'Bazzite: if packages were layered, reboot, then press Install again in Hyprsidius to switch the blur and corner effects on.'" } else { "true" };
-    sys::run_in_terminal(&format!("cd {} && bash ./install.sh {}; {}; echo; echo 'Log out and back in once.'; read -r -p 'Press Enter to close. ' _",
-                                  shquote(&d.to_string_lossy()), flags.join(" "), tail))
+    ["NoirGlass", "BlackICE"].iter().any(|n| data().join("aurorae/themes").join(n).is_dir() && data().join("plasma/desktoptheme").join(n).is_dir())
 }
 
 pub fn uninstall_noirglass(os: &str) -> Option<String> {
-    sys::run_in_terminal(&format!("cd {} && bash ./uninstall.sh; echo; read -r -p 'Log out and back in. Press Enter to close. ' _", shquote(&theme_dir(os).to_string_lossy())))
+    let dir = if blackice_installed() { blackice_dir(os) } else { theme_dir(os) };
+    sys::run_in_terminal(&format!("cd {} && bash ./uninstall.sh; echo; read -r -p 'Log out and back in. Press Enter to close. ' _", shquote(&dir.to_string_lossy())))
 }
 
 // ---------------------------------------------------------------- apps
@@ -193,7 +201,8 @@ pub fn install_apps(ids: &[String], os: &str) -> Option<String> {
 
 // ---------------------------------------------------------------- borders (KDE Rounded Corners effect)
 pub fn border_defaults() -> Value {
-    json!({"active_color": "#a0a0a6", "active_alpha": 230, "active_width": 2, "inactive_color": "#ffffff",
+    let (on, off) = if blackice_installed() { ("#6ec8cc", "#cde1e4") } else { ("#a0a0a6", "#ffffff") };
+    json!({"active_color": on, "active_alpha": 230, "active_width": 2, "inactive_color": off,
            "inactive_alpha": 28, "inactive_width": 1, "radius": 12, "follow_wallpaper": false})
 }
 const KEYS: [(&str, &str); 6] = [("active_color", "OutlineColor"), ("active_alpha", "ActiveOutlineAlpha"), ("active_width", "OutlineThickness"),
