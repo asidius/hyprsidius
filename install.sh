@@ -64,8 +64,9 @@ for f in app/*.sh; do
 done
 rm -rf "$APP/themes" "$APP/icons" "$APP/extras"
 cp -r app/themes "$APP/themes"
-cp -r app/extras "$APP/extras"
-chmod +x "$APP"/extras/*/*.sh 2>/dev/null || true
+install -m755 uninstall.sh "$APP/uninstall.sh"
+# setup resume went with the Tweaks page
+rm -f "${XDG_CONFIG_HOME:-$HOME/.config}/autostart/hyprsidius-resume.desktop" "${XDG_CONFIG_HOME:-$HOME/.config}/hyprsidius/resume-setup"
 cp -r app/icons "$APP/icons"
 echo "$NEW" > "$APP/VERSION"
 

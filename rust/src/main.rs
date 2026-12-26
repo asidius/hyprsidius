@@ -21,16 +21,13 @@ mod paths;
 mod place;
 mod procinfo;
 mod py;
-mod resume;
 mod rules;
 mod service;
 mod sys;
 mod terminal;
 mod tray;
-mod tweak_scripts;
 mod tweaks;
 mod ui;
-mod updates;
 mod usbreplug;
 mod wsbehave;
 
@@ -45,6 +42,7 @@ const HELP: &str = "Hyprsidius - set up and tune Omarchy, CachyOS (Hyprland or K
   hyprsidius --scene-restore NAME   restore a scene
   hyprsidius --profile NAME|auto    force a layout profile, or go back to automatic
   hyprsidius --rules                rewrite the generated Hyprland rules and reload
+  hyprsidius --uninstall            remove Hyprsidius from this PC
 ";
 
 fn main() {
@@ -93,14 +91,8 @@ fn run(a: &[&str]) -> i32 {
             println!(":: Terminal for apps that open one: {}", if ok { t.unwrap_or_default() } else { "none found".into() });
             if ok { 0 } else { 1 }
         }
-        ["--resume"] => { resume::at_login(); 0 }
-        ["--resume-arm", what @ ..] => resume::arm(what),
-        ["--resume-clear"] => { resume::clear(); 0 }
         ["--post-app"] => { rules::sync_rules(&config::load_config(), false); 0 }
         ["--mangohud-conf"] => { let (ok, m) = apps::write_mangohud_conf(); println!("{}", m); if ok { 0 } else { 1 } }
-        ["--pacman-order", p] => tweaks::pacman_order_main(p),
-        ["--pacman-order"] => tweaks::pacman_order_main("/etc/pacman.conf"),
-        ["--strip-vrr", p] => tweaks::strip_vrr(p),
         ["--kde-borders-sync"] => {
             let cfg = config::load_config();
             let (mut ok, mut msg) = if cfg.get("kde_borders").map(|b| config::gb(b, "follow_wallpaper")).unwrap_or(false) { kde::sync_from_wallpaper() } else { (true, String::new()) };
@@ -126,12 +118,6 @@ fn run(a: &[&str]) -> i32 {
             println!("{}", m);
             if ok { 0 } else { 1 }
         }
-        ["--check-updates"] => {
-            let items = updates::run_check(false);
-            for u in &items { println!("{}\t{}\t{}\t{}\t{}", u.kind, u.name, u.old, u.new, u.repo); }
-            println!("{} update(s)", items.len());
-            0
-        }
         ["--tray-on"] => {
             if !hooks::watcher_present() { println!("!! The tray still can't start. Send this to Claude."); return 0; }
             let mut cfg = config::load_config();
@@ -145,8 +131,8 @@ fn run(a: &[&str]) -> i32 {
         ["--post-theme"] => { hooks::post_theme(); 0 }
         ["--post-install"] => { hooks::post_install(); 0 }
         ["--omarchy-shell-on", rest @ ..] => { let (ok, m) = omarchy::switch_on(rest.first().copied()); println!("{}", m); if ok { 0 } else { 1 } }
-        ["--dump-script", "tweaks", sched, keys @ ..] => { print!("{}", tweaks::build_script(keys, sched)); 0 }
         ["--dump-script", "newpc", os, keys @ ..] => { print!("{}", tweaks::newpc_script(os, keys)); 0 }
+        ["--uninstall"] => std::process::Command::new("bash").arg(paths::app_dir().join("uninstall.sh")).status().map(|s| s.code().unwrap_or(1)).unwrap_or(1),
         [] => ui::window::run(None),
         ["--page", p] => ui::window::run(Some(p.to_string())),
         ["--qt"] | ["--gtk"] => ui::window::run(None),

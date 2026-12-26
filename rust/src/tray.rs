@@ -117,8 +117,6 @@ impl ksni::Tray for Item {
         let running = sys::daemon_pid().is_some();
         let mut top = vec![std_item("Open Hyprsidius", Some("app"), |_| sys::spawn_self(&[])), MenuItem::Separator];
         top.extend(cmds);
-        let nu = crate::updates::pending_count();
-        if nu > 0 { top.push(std_item(&format!("Updates available ({})", nu), None, |_| sys::spawn_self(&["--page", "updates"]))); top.push(MenuItem::Separator); }
         top.extend([
             std_item("Save focused window layout", Some("save"), |_| sys::spawn_self(&["--save-active"])),
             std_item("Restore focused window layout", Some("restore"), |_| sys::spawn_self(&["--apply-active"])),
@@ -139,7 +137,7 @@ impl ksni::Tray for Item {
     }
 }
 
-pub struct Tray { handle: ksni::blocking::Handle<Item>, icon: String, key: (Option<SystemTime>, bool, Option<SystemTime>), tx: Sender<Cmd> }
+pub struct Tray { handle: ksni::blocking::Handle<Item>, icon: String, key: (Option<SystemTime>, bool), tx: Sender<Cmd> }
 
 fn spawn(icon: &str, tx: Sender<Cmd>) -> Option<ksni::blocking::Handle<Item>> {
     let item = Item { icon: icon.into(), pix: pixmaps(icon), tx };
@@ -149,9 +147,8 @@ fn spawn(icon: &str, tx: Sender<Cmd>) -> Option<ksni::blocking::Handle<Item>> {
     }
 }
 
-fn key() -> (Option<SystemTime>, bool, Option<SystemTime>) {
-    (std::fs::metadata(paths::config_file()).and_then(|m| m.modified()).ok(), sys::daemon_pid().is_some(),
-     std::fs::metadata(crate::updates::cache_file()).and_then(|m| m.modified()).ok())
+fn key() -> (Option<SystemTime>, bool) {
+    (std::fs::metadata(paths::config_file()).and_then(|m| m.modified()).ok(), sys::daemon_pid().is_some())
 }
 
 impl Tray {

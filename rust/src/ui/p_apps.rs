@@ -1,4 +1,4 @@
-//! Apps, Gaming, Terminal, ArtCraft and KDE apps pages.
+//! Apps, Gaming, Terminal and KDE apps pages.
 
 use super::base::*;
 use crate::config::{self as C, gb, gs};
@@ -210,14 +210,14 @@ impl Page for Gaming {
         if os == O::BAZZITE && have { acts_.push(actl("protonplus", "Open ProtonPlus")); }
         let title = if have { if os == O::BAZZITE { "ProtonPlus installed" } else { "Installed" } } else { "Not installed" };
         let sub = if have && os != O::BAZZITE { "In Steam: game > Properties > Compatibility > proton-cachyos" } else if have { "Open ProtonPlus to add or update Proton-CachyOS" }
-                  else if cmd.is_empty() { "Needs the CachyOS repos: run the Tweaks first" } else { "" };
+                  else if cmd.is_empty() { "Needs the CachyOS repos: add the CachyOS repos first" } else { "" };
         out.push(sec("Proton-CachyOS", vec![info("proton_st", title, sub, vec![("icon", json!("input-gaming-symbolic")), ("actions", json!(acts_))])],
             &format!("CachyOS's Proton build (FSR 4 upgrade, extra fixes). {}", if os == O::BAZZITE { "Installed with ProtonPlus from Flathub." } else { "proton-cachyos-slr from the CachyOS repo, plus ProtonPlus for other versions." }), vec![]));
         self.opts = tweaks::launch_options(&os, gpu.as_deref());
         let mut rows: Vec<Value> = self.opts.iter().enumerate().map(|(i, (t, why, o))| info(&format!("lo:{}", i), t, why,
             vec![("value", json!(o)), ("mono", json!(true)), ("actions", json!([acti(&format!("copy:{}", i), "edit-copy-symbolic", "Copy")]))])).collect();
         if gpu.as_deref() != Some("amd") { rows.push(note("nofsr", "No FSR 4 here", "FSR 4 needs an AMD Radeon card, so it's left out", false, None)); }
-        if os == O::OMARCHY && sys::which("game-performance").is_none() { rows.push(note("nogp", "game-performance isn't installed yet", "It comes with cachyos-settings: run the Tweaks first", false, None)); }
+        if os == O::OMARCHY && sys::which("game-performance").is_none() { rows.push(note("nogp", "game-performance isn't installed yet", "It comes with cachyos-settings: add the CachyOS repos first", false, None)); }
         if os == O::BAZZITE { rows.push(note("bzgp", "No game-performance or gamemoderun on Bazzite", "Bazzite doesn't ship GameMode, and gamemoderun stops games launching there", false, None)); }
         out.push(sec("Steam launch options", rows, "Click to copy, then paste into Steam: game > Properties > Launch Options. Use them with proton-cachyos as the game's compatibility tool.", vec![]));
         let mh = apps::mangohud_conf();
@@ -426,35 +426,6 @@ impl Page for Terminal {
             "st_use" => toast(T::starship_apply_preset(&self.preset.clone().unwrap_or_default()).1),
             "st_file" => match picked(value) { None => pick("st_file", "Choose a starship.toml", &["Starship config (*.toml)"], false, "", None),
                                                Some(p) => toast(T::starship_apply_file(&p).1) },
-            _ => return None,
-        })
-    }
-}
-
-// ================================================================ ArtCraft
-pub struct ArtCraft { d: Map<String, Value> }
-impl ArtCraft { pub fn new() -> Self { ArtCraft { d: Map::new() } } }
-impl Page for ArtCraft {
-    crate::page_common!();
-    fn sections(&mut self, _cx: &mut Cx) -> Vec<Value> {
-        let have = tweaks::artcraft_installed();
-        let rows = tweaks::ARTCRAFT_APPS.iter().map(|(fid, name, why)| {
-            let inst = have.iter().any(|x| x == fid);
-            info(&format!("ac:{}", fid), name, &format!("{}{}", why, if inst { " · installed" } else { "" }),
-                 vec![("icon", json!("applications-graphics-symbolic")), ("badge", if inst { json!("Installed") } else { Value::Null }),
-                      ("actions", json!([act(&format!("acinst:{}", fid), Some(if inst { "Reinstall" } else { "Install" }), None, if inst { None } else { Some("primary") }, None, true)]))])
-        }).collect();
-        let mut more = vec![];
-        if tweaks::ARTCRAFT_APPS.iter().any(|a| have.iter().any(|x| x == a.0)) { more.push(info("acupd", "Update ArtCraft apps", "", vec![("actions", json!([actl("acupdate", "Update")]))])); }
-        more.push(info("acurl", "ArtCraft on Linux", tweaks::ARTCRAFT_URL, vec![("actions", json!([actl("acopen", "Open")]))]));
-        vec![sec("ArtCraft", rows, "Open-source creative apps (image, vector, video, PDF and more). The launcher installs and updates the rest. Installed from ArtCraft's own Flatpak repository, for your user only.", vec![]),
-             sec0("", more)]
-    }
-    fn act(&mut self, cx: &mut Cx, rid: &str, _value: &Value) -> Option<Value> {
-        Some(match h(rid).as_str() {
-            "acinst" => { let okk = tweaks::artcraft_install(&[arg(rid)]).is_some(); cx.job(); toast_quiet(if okk { "Installing in a terminal" } else { "No terminal found" }) }
-            "acupdate" => { tweaks::artcraft_update(); cx.job(); quiet() }
-            "acopen" => res_kw(None, false, vec![("open_url", json!(tweaks::ARTCRAFT_URL))]),
             _ => return None,
         })
     }

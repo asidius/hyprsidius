@@ -1,4 +1,4 @@
-//! Power, VPN, Tweaks, System, Settings, Noir Glass (KDE) and Omarchy bar pages.
+//! Power, System, Settings, Noir Glass (KDE) and Omarchy bar pages.
 
 use super::base::*;
 use crate::config::{self as C, gb, gs};
@@ -55,177 +55,6 @@ impl Page for Power {
     }
 }
 
-// ================================================================ VPN
-pub struct Vpn { d: Map<String, Value>, busy: Option<String> }
-impl Vpn { pub fn new() -> Self { Vpn { d: Map::new(), busy: None } } }
-impl Vpn {
-    fn run(&mut self, cx: &mut Cx, work: fn() -> (bool, String), label: &str) -> Value {
-        if self.busy.is_some() { return quiet(); }
-        self.busy = Some(label.into());
-        cx.bg("vpn", work, |p, cx, r| {
-            p.as_any().downcast_mut::<Vpn>().unwrap().busy = None;
-            cx.toast(r.1);
-            cx.dirty("vpn");
-        });
-        ok()
-    }
-}
-impl Page for Vpn {
-    crate::page_common!();
-    fn sections(&mut self, _cx: &mut Cx) -> Vec<Value> {
-        let (inst, bund) = (TW::mvpn_installed(), TW::mvpn_bundled().unwrap_or_default());
-        let upd = TW::mvpn_update_available();
-        let sub = match &inst { Some(i) => format!("Version {} installed{}", i, if upd { format!(" · {} is ready to install", bund) } else { " · up to date".into() }),
-                                None => format!("Not installed · version {} is ready", bund) };
-        let busy = self.busy.is_some();
-        let mut rows = vec![info("st", if inst.is_some() { "Installed" } else { "Not installed" }, self.busy.as_deref().unwrap_or(&sub),
-                                 vec![("icon", json!("network-vpn-symbolic")), ("busy", json!(busy))])];
-        if TW::official_mullvad_running() {
-            rows.push(note("off", "The official Mullvad app is running", "mvpn and the official app can't both control the network.", true, Some(vec![actp("unofficial", "Remove official app")])));
-        }
-        let bar = if inst.is_some() {
-            vec![bie("remove", "Remove", Some("danger"), !busy), bie("install", &if upd { format!("Update to {}", bund) } else { "Reinstall".into() }, None, !busy), bi("open", "Open mvpn", Some("primary"))]
-        } else { vec![bie("install", "Install mvpn", Some("primary"), !busy && !TW::official_mullvad_running())] };
-        rows.push(buttons("b", bar));
-        let good = vec![
-            info("g1", "One password prompt", "Installing, updating and removing each ask once. After that the app starts its services itself, with no password.", vec![]),
-            info("g2", "Lockdown", "If lockdown is on, quitting mvpn leaves you with no internet until you open it again. That's what lockdown is for.", vec![]),
-            info("g3", "If something goes wrong", &format!("The install log is {}.", TW::MVPN_LOG), vec![]),
-        ];
-        vec![sec("mvpn", rows, "Your Mullvad VPN app: log in with your Mullvad account, pick a server, split tunnel per app (Discord outside the VPN, for example), kill switch and lockdown. Closing the window keeps it in the tray; quitting from the tray turns the VPN and its services off; opening it starts them again.", vec![]),
-             sec0("Good to know", good)]
-    }
-    fn act(&mut self, cx: &mut Cx, rid: &str, value: &Value) -> Option<Value> {
-        Some(match rid {
-            "install" => self.run(cx, TW::mvpn_install, "Installing… enter your password when asked"),
-            "unofficial" => self.run(cx, TW::remove_official_mullvad, "Removing the official app… enter your password when asked"),
-            "open" => toast_quiet(if TW::mvpn_open() { "Opening mvpn" } else { "mvpn isn't installed" }),
-            "remove" => if !yes(value) {
-                confirm("remove", "Remove mvpn?", "Disconnects the VPN, turns lockdown off, removes this PC from your Mullvad account and deletes mvpn.", Confirm { ok: "Remove", danger: true, value: json!("yes"), ..Default::default() })
-            } else { self.run(cx, TW::mvpn_uninstall, "Removing… enter your password when asked") },
-            _ => return None,
-        })
-    }
-}
-
-// ================================================================ Tweaks
-fn eac_section(os: &str) -> Value {
-    let (title, how) = if os == O::OMARCHY { ("linux-cachyos-eac", "CachyOS's signed EAC kernel as a separate boot entry, next to your CachyOS kernel. Needs the Limine boot loader.") }
-                       else { ("linux-cachyos-eac", "CachyOS's signed EAC kernel and its dependencies, added as a separate boot entry.") };
-    sec("Fortnite and Easy Anti-Cheat", vec![info("eac_i", title, how, vec![("actions", json!([actl("eac", "Set up")]))])],
-        if os == O::OMARCHY { "Part of the full setup. Use this if it was skipped for a BIOS setting. Don't use Omarchy's own Secure Boot setup with it: that drops the CachyOS kernel." }
-        else { "It asks before it changes Secure Boot keys. Your normal kernel stays the default." }, vec![])
-}
-
-fn cursor_section() -> Value {
-    let cur = O::current(&C::load_config());
-    let on = TW::cursor_in_use(&cur);
-    sec("Cursor", vec![info("cur", "Omarchy cursor", if on { "In use" } else if TW::cursor_installed() { "Installed, not in use" } else { "Not installed" },
-        vec![("icon", json!("input-mouse-symbolic")), ("actions", json!([act("cursor", Some(if on { "Apply again" } else { "Use Omarchy cursor" }), None, if on { None } else { Some("primary") }, None, true)]))])],
-        "Omarchy's default cursor: Adwaita, size 24. Installs it if missing (official repos), sets it for this setup and for GTK apps.", vec![])
-}
-
-fn has_cachy_repos() -> bool { std::fs::read_to_string("/etc/pacman.conf").map(|t| t.lines().any(|l| l.starts_with("[cachyos"))).unwrap_or(false) }
-
-const DEFAULT_ON: [&str; 6] = ["gaming", "scheduler", "perf", "swap", "shader", "vrr"];
-
-/// Which of the two setups is picked (shared by Tweaks and Set up this PC, remembered).
-fn with_kernel(cfg: &C::Cfg) -> bool { cfg.get("tweaks_kernel").map(py::truthy).unwrap_or(true) }
-fn setup_choice(rid: &str, cfg: &C::Cfg) -> Value {
-    choice(rid, "Performance setup", &TW::SETUPS.iter().map(|x| x.to_string()).collect::<Vec<_>>(), if with_kernel(cfg) { 0 } else { 1 },
-        if with_kernel(cfg) { "Includes the CachyOS kernel and Fortnite's EAC kernel" } else { "Everything else, with your current kernel and boot setup left alone" }, true, None, None)
-}
-
-pub struct Tweaks { d: Map<String, Value>, folio_busy: bool }
-impl Tweaks { pub fn new() -> Self { Tweaks { d: Map::new(), folio_busy: false } } }
-impl Page for Tweaks {
-    crate::page_common!();
-    fn sections(&mut self, _cx: &mut Cx) -> Vec<Value> {
-        let cfg = C::load_config();
-        let (det, sure, why) = O::detect();
-        let cur = O::current(&cfg);
-        let head = info("det", &format!("Detected: {}", O::label(det)), &format!("{}{}", why, if sure != "sure" { " (best guess)" } else { "" }), vec![("icon", json!("computer-symbolic"))]);
-        let desc = "Performance setup for your OS, run in one go: enter your password once and it does the rest in a terminal window, with a log and a summary.";
-        if cur != O::OMARCHY {
-            let msg = if cur == O::BAZZITE { "Bazzite ships its own gaming tuning and updates as a whole image; changing it by hand isn't supported. Nothing to add." }
-                      else { "CachyOS already ships this tuning (repos, kernel, schedulers, zram). Nothing to add." };
-            let mut v_ = vec![sec("Tweaks", vec![head, note("none", &format!("No tweaks for {}", O::label(&cur)), msg, false, None)], desc, vec![])];
-            if cur != O::BAZZITE { v_.push(eac_section(&cur)); }
-            return v_;
-        }
-        let mut out = vec![sec("Tweaks", vec![head], desc, vec![])];
-        if det != O::OMARCHY {
-            out.push(sec0("", vec![note("notomarchy", "This doesn't look like Omarchy", &format!("Hyprsidius detected {}. These tweaks change pacman's repos and system services, made for Omarchy only.", O::label(det)), true, None),
-                                   switch("sure", "Run them anyway", py::truthy(&v(&self.d, "sure", json!(false))), "", true)]));
-        }
-        if crate::resume::pending() {
-            out.push(sec0("", vec![note("resume_n", "Setup waiting to continue", "It stopped so you could change BIOS settings. It opens by itself after the next login, or continue now.", false,
-                                        Some(vec![actp("resume", "Continue setup"), actl("forget", "Forget it")]))]));
-        }
-        let kern = with_kernel(&cfg);
-        let mut rows: Vec<Value> = vec![setup_choice("which", &cfg)];
-        rows.extend(TW::TWEAKS.iter().filter(|t| kern || !TW::KERNEL_KEYS.contains(&t.0)).map(|(k, t, dd)| check(&format!("tw:{}", k), t, py::truthy(&v(&self.d, &format!("tw:{}", k), json!(DEFAULT_ON.contains(k)))), dd, true, None, None)));
-        rows.push(choice("sched", "Scheduler at boot", &TW::SCHED_MODES.iter().map(|x| x.1.to_string()).collect::<Vec<_>>(), py::int(&v(&self.d, "sched", json!(0))), "", true, None, None));
-        rows.push(note("lo", "Steam launch option", "After the tweaks, set each game's launch option to game-performance %command% (Steam > game > Properties). It holds performance mode while the game runs.", false, None));
-        rows.push(buttons("tb", vec![bi("copylo", "Copy launch option", None), bi("run", "Set up performance stack", Some("primary"))]));
-        out.push(sec("CachyOS performance stack", rows, "From your cachyos-on-omarchy guide. One click, one password, one reboot at the end. Installs what it needs and takes a snapshot first.", vec![]));
-        out.push(eac_section(&cur));
-        let (st, detail) = TW::folio_state();
-        if st != "missing" {
-            let mut acts_ = vec![];
-            if st == "needed" || st == "built" {
-                acts_.push(act("folio", Some(if self.folio_busy { "Checking…" } else if st == "needed" { "Apply the fix" } else { "Rebuild" }), None, if st == "needed" { Some("primary") } else { None }, None, !self.folio_busy));
-            }
-            let title = match st { "needed" => "Needs the fix", "ok" => "Not needed", _ => "Fix in place" };
-            out.push(sec("Folio: mount drives from the sidebar", vec![info("folio_st", title, &detail, vec![("icon", json!("drive-harddisk-symbolic")), ("actions", json!(acts_))])],
-                "Folio before 0.8.5 only shows drives that are already mounted. This builds the newest Folio release and installs it over Omarchy's package. A newer Omarchy package replaces it on a normal update.", vec![]));
-        }
-        out.push(sec("Undo", vec![switch("repos", "Also remove the CachyOS repos", py::truthy(&v(&self.d, "repos", json!(has_cachy_repos()))), "Goes back to Arch builds of every package (a big download, like the first run)", true),
-                                  buttons("ub", vec![bi("undo", "Undo tweaks", Some("danger"))])],
-            "Turns the scheduler, zram, zswap, shader cache, VRR, ananicy and CachyOS kernel changes back. Other packages stay. Takes a snapshot first.", vec![]));
-        out.push(cursor_section());
-        out
-    }
-    fn act(&mut self, cx: &mut Cx, rid: &str, value: &Value) -> Option<Value> {
-        Some(match rid {
-            "run" => {
-                let (det, _, _) = O::detect();
-                if det != O::OMARCHY && !py::truthy(&v(&self.d, "sure", json!(false))) { return Some(toast_quiet("Turn on “Run them anyway” first")); }
-                let kern = with_kernel(&C::load_config());
-                let sel: Vec<&str> = TW::TWEAKS.iter().map(|t| t.0).filter(|k| (kern || !TW::KERNEL_KEYS.contains(k)) && py::truthy(&v(&self.d, &format!("tw:{}", k), json!(DEFAULT_ON.contains(k))))).collect();
-                if sel.is_empty() { return Some(toast_quiet("Nothing ticked")); }
-                let term = TW::run(&sel, TW::SCHED_MODES[py::int(&v(&self.d, "sched", json!(0))) as usize].0);
-                toast_quiet(match term { Some(t) => format!("Running in {}. Enter your password there.", t), None => "No terminal found. Install kitty or foot.".into() })
-            }
-            "which" => { save_kv(vec![("tweaks_kernel", json!(py::int(value) == 0))]); ok() }
-            "resume" => in_term(crate::resume::run(), "Continuing"),
-            "forget" => { crate::resume::clear(); ok() }
-            "eac" => { let t = TW::eac_run(&O::current(&C::load_config())); in_term(t, "Setting up Easy Anti-Cheat") }
-            "copylo" => res_kw(Some("Copied: game-performance %command%".into()), false, vec![("copy", json!("game-performance %command%"))]),
-            "folio" => {
-                self.folio_busy = true;
-                cx.bg("tweaks", TW::folio_latest_tag, |p, cx, tag| {
-                    p.as_any().downcast_mut::<Tweaks>().unwrap().folio_busy = false;
-                    let t = TW::folio_run(&tag);
-                    cx.toast(match t { Some(t) => format!("Building Folio {} in {}. Enter your password there.", tag, t), None => "No terminal found".into() });
-                    cx.dirty("tweaks");
-                });
-                ok()
-            }
-            "undo" => {
-                let repos = py::truthy(&v(&self.d, "repos", json!(has_cachy_repos())));
-                if !yes(value) {
-                    return Some(confirm("undo", "Undo the tweaks?", &format!("Runs in a terminal and asks for your password once.{}", if repos { "\nThe CachyOS repos are removed too and packages go back to Arch builds." } else { "" }),
-                                        Confirm { ok: "Undo tweaks", danger: true, value: json!("yes"), ..Default::default() }));
-                }
-                in_term(TW::run_undo(repos), "Undoing")
-            }
-            "cursor" => { let t = TW::cursor_apply(&O::current(&C::load_config())); cx.job(); in_term(t, "Setting the cursor") }
-            _ => return None,
-        })
-    }
-}
-
 // ================================================================ System
 pub struct System { d: Map<String, Value> }
 impl System { pub fn new() -> Self { System { d: Map::new() } } }
@@ -244,7 +73,6 @@ impl Page for System {
         let c = Value::Object(cfg.clone());
         let os = O::current(&cfg);
         let mut rows: Vec<Value> = TW::newpc_plan(&os).into_iter().map(|k| { let (t, s) = TW::newpc_step(k); check(&format!("np:{}", k), t, py::truthy(&v(&self.d, &format!("np:{}", k), json!(true))), s, true, None, None) }).collect();
-        if rows.iter().any(|r| r["id"] == "np:tweaks") { rows.insert(1, setup_choice("which", &cfg)); }
         rows.push(buttons("npb", vec![bi("setup", "Set up this PC", Some("primary"))]));
         let mut out = vec![sec("Set up this PC", rows, &format!("Everything Hyprsidius installs for {}, in the right order, in one terminal with one password prompt. Steps already done are skipped.", O::label(&os)), vec![])];
         let m = c.get("usb_replug_method").map(py::s).unwrap_or("auto".into());
@@ -276,6 +104,7 @@ impl Page for System {
                 switch("ktray", "Tray icon", sys::tray_pid().is_some() || auto_tray().exists(), "In the system tray, and started when you log in", true),
                 info("ver", &format!("Version {}", paths::VERSION), "Your settings are kept when you update", vec![("actions", json!([actl("updates", "Check for updates")]))]),
             ]));
+            out.push(sec0("", vec![buttons("unb", vec![bi("uninstall", "Uninstall Hyprsidius", Some("danger"))])]));
         }
         out
     }
@@ -285,15 +114,13 @@ impl Page for System {
             "setup" => {
                 let cfg = C::load_config();
                 let os = O::current(&cfg);
-                let mut keys: Vec<&str> = TW::newpc_plan(&os).into_iter().filter(|k| py::truthy(&v(&self.d, &format!("np:{}", k), json!(true)))).collect();
+                let keys: Vec<&str> = TW::newpc_plan(&os).into_iter().filter(|k| py::truthy(&v(&self.d, &format!("np:{}", k), json!(true)))).collect();
                 if keys.is_empty() { return Some(toast_quiet("Nothing ticked")); }
-                if !with_kernel(&cfg) { keys.push(TW::NO_KERNEL); }
                 if O::overridden(&cfg) { return Some(toast_quiet(format!("Pages are set to {} by hand. Switch back to the detected setup first", O::label(&os)))); }
                 let t = TW::newpc_run(&os, &keys);
                 cx.job();
                 toast_quiet(match t { Some(t) => format!("Setting up in {}. Enter your password there.", t), None => "No terminal found".into() })
             }
-            "which" => { save_kv(vec![("tweaks_kernel", json!(py::int(value) == 0))]); ok() }
             "u_secs" => { save_kv(vec![("usb_replug_seconds", json!(py::int(value)))]); quiet() }
             "u_method" => { save_kv(vec![("usb_replug_method", json!(U::METHODS[py::int(value) as usize].0))]); quiet() }
             "u_audio" => { save_kv(vec![("usb_replug_audio", json!(py::truthy(value)))]); quiet() }
@@ -339,6 +166,10 @@ impl Page for System {
                     sys::start_tray();
                 } else { let _ = std::fs::remove_file(&f); sys::stop_tray(); }
                 ok()
+            }
+            "uninstall" => {
+                let t = sys::run_in_terminal(&format!("bash {}; echo; read -r -p 'Press Enter to close. ' _", py::shquote(&paths::app_dir().join("uninstall.sh").to_string_lossy())));
+                in_term(t, "Uninstalling")
             }
             "updates" => { cx.check_updates = true; quiet() }
             _ => return None,
@@ -419,6 +250,7 @@ impl Page for Settings {
             info("file", "Settings file", &tilde(&paths::config_file().to_string_lossy()), vec![]),
             info("backups", "Settings backups", &format!("{} kept in {}, made before every upgrade", n, tilde(&bd.to_string_lossy())), vec![]),
         ]));
+        out.push(sec0("", vec![buttons("unb", vec![bi("uninstall", "Uninstall Hyprsidius", Some("danger"))])]));
         out
     }
 
@@ -496,6 +328,10 @@ impl Page for Settings {
                     }
                     Err(e) => toast_quiet(format!("Couldn't import: {}", e)) },
                 _ => pick("import", "Import Hyprsidius settings", &["Hyprsidius settings (*.json)"], false, "", None) },
+            "uninstall" => {
+                let t = sys::run_in_terminal(&format!("bash {}; echo; read -r -p 'Press Enter to close. ' _", py::shquote(&paths::app_dir().join("uninstall.sh").to_string_lossy())));
+                in_term(t, "Uninstalling")
+            }
             "updates" => { cx.check_updates = true; quiet() }
             _ => return None,
         })
@@ -671,91 +507,3 @@ impl Page for OmarchyShell {
     }
 }
 
-// ---------------------------------------------------------------- Updates
-pub struct Updates { d: Map<String, Value>, busy: bool }
-impl Updates { pub fn new() -> Self { Updates { d: Map::new(), busy: false } } }
-
-impl Page for Updates {
-    crate::page_common!();
-    fn sections(&mut self, _cx: &mut Cx) -> Vec<Value> {
-        use crate::updates as U;
-        let cfg = C::load_config();
-        let uc = cfg.get("updates").cloned().unwrap_or(Value::Null);
-        let g = |k: &str, s: Value| v(&self.d, k, s);
-        let (when, items) = match U::load() { Some((t, i)) => (Some(t), i), None => (None, vec![]) };
-        let status = if self.busy { "Checking every repo…".to_string() } else { match when {
-            None => "Not checked yet".into(),
-            Some(t) if items.is_empty() => format!("Everything is up to date · checked {}", U::ago(t)),
-            Some(t) => format!("{} update{} · checked {}", items.len(), if items.len() == 1 { "" } else { "s" }, U::ago(t)) } };
-        let mut out = vec![sec("Updates", vec![
-            info("status", &status, "Compares what's installed with every repo in pacman.conf, so a newer build in a later repo shows up too. Nothing is installed until you press Update.",
-                 vec![("icon", json!("software-update-available-symbolic"))]),
-        ], "", vec![act("check", Some(if self.busy { "Checking…" } else { "Check now" }), None, None, None, !self.busy),
-                    act("updall", Some("Update everything"), None, Some("primary"), None, !items.is_empty() && !self.busy)])];
-        let err = U::last_error();
-        if !err.is_empty() && !self.busy {
-            out.push(sec0("", vec![note("uerr", "Couldn't refresh the package databases", &format!("{}. The list below may be out of date; Omarchy's own update can still show more.", err), true, None)]));
-        }
-        let row = |u: &U::Upd| {
-            let sub = match u.kind.as_str() {
-                "other" => format!("{} → {} · from {}, pacman would use {}", u.old, u.new, u.repo, u.first),
-                "flatpak" => format!("{}{}", if u.new.is_empty() { "New version".to_string() } else { format!("→ {}", u.new) }, format!(" · {}", u.repo)),
-                _ => format!("{} → {} · {}", u.old, u.new, u.repo) };
-            let acts_ = if u.kind == "repo" { vec![] } else { vec![actl(&format!("one:{}", u.name), "Update")] };
-            info(&format!("u:{}", u.name), &u.name, &sub, vec![("actions", acts(acts_)), ("mono", json!(false))])
-        };
-        let other: Vec<&U::Upd> = items.iter().filter(|u| u.kind == "other").collect();
-        if !other.is_empty() {
-            out.push(sec("Newer in another repo", other.iter().map(|u| row(u)).collect(),
-                "pacman skips these because an earlier repo also has the package. Each one installs from the repo named, and Update everything includes them.", vec![]));
-        }
-        let repo: Vec<&U::Upd> = items.iter().filter(|u| u.kind == "repo").collect();
-        if !repo.is_empty() { out.push(sec("Repositories", repo.iter().map(|u| row(u)).collect(), "", vec![])); }
-        let aur: Vec<&U::Upd> = items.iter().filter(|u| u.kind == "aur").collect();
-        if !aur.is_empty() { out.push(sec("AUR", aur.iter().map(|u| row(u)).collect(), "", vec![])); }
-        let fl: Vec<&U::Upd> = items.iter().filter(|u| u.kind == "flatpak").collect();
-        if !fl.is_empty() { out.push(sec("Flatpak", fl.iter().map(|u| row(u)).collect(), "", vec![])); }
-        let on = py::truthy(&g("notify", uc.get("notify").cloned().unwrap_or(json!(true))));
-        out.push(sec("Notifications", vec![
-            switch("notify", "Tell me about new updates", on, "A notification, and an entry in the tray menu. Needs the background service or the tray icon to be on.", true),
-            spin("hours", "Check every", py::float(&g("hours", uc.get("hours").cloned().unwrap_or(json!(6)))), 1.0, 168.0, 1.0, 0, "", on, Some("h")),
-            switch("aur", "Include the AUR", py::truthy(&g("aur", uc.get("aur").cloned().unwrap_or(json!(true)))),
-                   &match U::aur_helper() { Some(h) => format!("Uses {} to look for newer AUR builds", h), None => "No AUR helper (paru or yay) is installed".into() }, U::aur_helper().is_some()),
-            switch("flatpak", "Include Flatpak", py::truthy(&g("flatpak", uc.get("flatpak").cloned().unwrap_or(json!(true)))),
-                   if crate::sys::which("flatpak").is_some() { "" } else { "Flatpak isn't installed" }, crate::sys::which("flatpak").is_some()),
-        ], "Applies on Save.", vec![actp("save", "Save")]));
-        out
-    }
-    fn act(&mut self, cx: &mut Cx, rid: &str, _value: &Value) -> Option<Value> {
-        use crate::updates as U;
-        Some(match h(rid).as_str() {
-            "check" => {
-                if self.busy { return Some(quiet()); }
-                self.busy = true;
-                cx.bg("updates", || U::run_check(false), |p, cx, items| {
-                    p.as_any().downcast_mut::<Updates>().unwrap().busy = false;
-                    cx.toast(if items.is_empty() { "Everything is up to date".to_string() } else { format!("{} update{} available", items.len(), if items.len() == 1 { "" } else { "s" }) });
-                    cx.dirty("updates");
-                });
-                ok()
-            }
-            "updall" | "one" => {
-                let items = U::load().map(|x| x.1).unwrap_or_default();
-                let only = if h(rid) == "one" { Some(arg(rid).to_string()) } else { None };
-                if h(rid) == "updall" && !items.iter().any(|u| u.kind == "other") && items.is_empty() { return Some(quiet()); }
-                toast(term_msg(U::apply(&items, only.as_deref()), "Updating"))
-            }
-            "save" => {
-                let mut c = C::load_config();
-                let old = c.get("updates").cloned().unwrap_or(Value::Null);
-                let g = |k: &str, dflt: Value| v(&self.d, k, old.get(k).cloned().unwrap_or(dflt));
-                c.insert("updates".into(), json!({"notify": py::truthy(&g("notify", json!(true))), "hours": py::int(&g("hours", json!(6))),
-                    "aur": py::truthy(&g("aur", json!(true))), "flatpak": py::truthy(&g("flatpak", json!(true)))}));
-                let _ = C::save_config(&c);
-                self.d.clear();
-                toast("Saved")
-            }
-            _ => return None,
-        })
-    }
-}

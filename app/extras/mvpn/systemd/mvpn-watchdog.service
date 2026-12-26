@@ -1,6 +1,0 @@
-[Unit]
-Description=mvpn tunnel health check
-
-[Service]
-Type=oneshot
-ExecStart=/usr/local/bin/mvpn watchdog
