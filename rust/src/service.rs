@@ -378,7 +378,18 @@ fn clear_pid(f: std::path::PathBuf) {
 /// `--daemon` (service, plus the tray if it's on) or `--tray` (tray only). If another Hyprsidius service or tray
 /// is already running, it is asked to switch the missing half on instead, so there is only ever one.
 pub fn run(want_service: bool) -> i32 {
-    let other = sys::daemon_pid().or_else(sys::tray_pid);
+    // At login the startup line (--daemon) and the autostart entry (--tray) run at the same moment, before either
+    // has written its pid file. Only the holder of this lock may run; the other waits to hand its request over.
+    let lock = std::fs::File::create(crate::paths::runtime().join("hyprsidius-service.lock")).ok();
+    let mut tries = 0;
+    let other = loop {
+        let owner = lock.as_ref().map_or(true, |l| sys::try_lock(l));
+        let pid = sys::daemon_pid().or_else(sys::tray_pid);
+        if owner || pid.is_some() { break pid; }
+        if tries == 50 { return 0; }
+        tries += 1;
+        thread::sleep(Duration::from_millis(100));
+    };
     if let Some(p) = other {
         if p as u32 != std::process::id() {
             if want_service {

@@ -45,6 +45,7 @@ pub fn spawn_detached(argv: &[String]) -> bool {
 extern "C" {
     fn setsid() -> i32;
     fn kill(pid: i32, sig: i32) -> i32;
+    fn flock(fd: i32, operation: i32) -> i32;
 }
 fn libc_setsid() {
     unsafe { setsid(); }
@@ -115,6 +116,12 @@ pub fn pid_alive(pid_file: &Path, marker: &str) -> Option<i32> {
     }
     let cmd = std::fs::read(format!("/proc/{}/cmdline", pid)).ok()?;
     if is_ours(&String::from_utf8_lossy(&cmd), marker) { Some(pid) } else { None }
+}
+
+/// Takes an exclusive lock without waiting; it is held until the file is closed or the process ends.
+pub fn try_lock(f: &std::fs::File) -> bool {
+    use std::os::fd::AsRawFd;
+    unsafe { flock(f.as_raw_fd(), 2 | 4) == 0 }  // LOCK_EX | LOCK_NB
 }
 
 // The service and the tray share one process: each pid file names it while that half is on, and the other
