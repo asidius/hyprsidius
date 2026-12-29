@@ -363,7 +363,7 @@ impl Monitors {
         let cv = Value::Object(cfg.clone());
         self.old = Some((cfg.get("monitors").cloned().unwrap_or(json!({})), json!(gs(&cv, "primary_monitor")),
                          cfg.get("primary_ws1").cloned().unwrap_or(json!(true)), cfg.get("workspaces").cloned().unwrap_or(json!({}))));
-        if let Some(p) = self.d.get("prim") { if !names.is_empty() { cfg.insert("primary_monitor".into(), json!(names[py::int(p) as usize])); } }
+        if let Some(p) = self.d.get("prim") { if let Some(n) = names.get(py::int(p) as usize) { cfg.insert("primary_monitor".into(), json!(n)); } }
         cfg.insert("primary_ws1".into(), json!(py::truthy(&v(&self.d, "ws1", cfg.get("primary_ws1").cloned().unwrap_or(json!(true))))));
         let a = obj(cfg.get("app_scale"));
         let sv = (py::int(a.get("value").unwrap_or(&json!(1))) - 1).clamp(0, 2);
@@ -398,7 +398,7 @@ impl Page for Monitors {
         let active: Vec<&Value> = mons.iter().filter(|m| !gb(m, "disabled")).collect();
         let names: Vec<String> = active.iter().map(|m| gs(m, "name")).collect();
         let lay = self.layout(&mons);
-        let mut prim_name = match self.d.get("prim") { Some(p) if !names.is_empty() => names[py::int(p) as usize].clone(), _ => gs(&cv, "primary_monitor") };
+        let mut prim_name = match self.d.get("prim") { Some(p) => names.get(py::int(p) as usize).cloned().unwrap_or_default(), _ => gs(&cv, "primary_monitor") };
         if !names.contains(&prim_name) {
             prim_name = active.iter().min_by(|a, b| (py::float(a.get("x").unwrap_or(&json!(0))), py::float(a.get("y").unwrap_or(&json!(0))))
                 .partial_cmp(&(py::float(b.get("x").unwrap_or(&json!(0))), py::float(b.get("y").unwrap_or(&json!(0))))).unwrap()).map(|m| gs(m, "name")).unwrap_or_default();

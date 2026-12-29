@@ -56,7 +56,37 @@ pub fn strip_jsonc(text: &str) -> String {
         }
         i += 1;
     }
-    Regex::new(r",(\s*[}\]])").unwrap().replace_all(&out, "$1").into_owned()
+    drop_trailing_commas(&out)
+}
+
+/// Commas before a closing bracket, leaving the ones inside strings alone.
+fn drop_trailing_commas(text: &str) -> String {
+    let (mut out, mut instr, mut esc) = (String::new(), false, false);
+    for (i, c) in text.char_indices() {
+        if instr {
+            if esc { esc = false; } else if c == '\\' { esc = true; } else if c == '"' { instr = false; }
+        } else if c == '"' {
+            instr = true;
+        } else if c == ',' && text[i + 1..].trim_start().starts_with(['}', ']']) {
+            continue;
+        }
+        out.push(c);
+    }
+    out
+}
+
+/// A config that exists but can't be parsed: writing would replace it with nearly nothing.
+fn ff_unreadable() -> bool {
+    let p = ff_config_path();
+    p.exists() && !std::fs::read_to_string(&p).ok().and_then(|t| serde_json::from_str::<Value>(&strip_jsonc(&t)).ok()).is_some_and(|v| v.is_object())
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn commas_in_strings_stay() {
+        assert_eq!(super::strip_jsonc("{\"a\": \"{1}, }\", // c\n \"b\": [1,],}"), "{\"a\": \"{1}, }\", \n \"b\": [1]}");
+    }
 }
 
 pub fn ff_config_path() -> PathBuf {
@@ -105,6 +135,7 @@ pub fn backup(path: &Path) {
 
 pub fn ff_write_logo(logo: Option<Value>) -> std::io::Result<()> {
     let p = ff_config_path();
+    if ff_unreadable() { return Err(std::io::Error::other("your fastfetch config has an error, so it was left as it is")); }
     let mut cfg = ff_config();
     backup(&p);
     match logo { None => { cfg.shift_remove("logo"); } Some(l) => { cfg.insert("logo".into(), l); } }
@@ -510,7 +541,7 @@ fn ff_recolour(node: &mut Value, code: &str) {
 }
 
 pub fn fastfetch_apply_colours(a: Rgb, b: Rgb) -> bool {
-    if !ff_config_path().exists() { return false; }
+    if !ff_config_path().exists() || ff_unreadable() { return false; }
     let mut cfg = ff_config();
     let code = format!("38;2;{};{};{}", a.0, a.1, a.2);
     let code2 = format!("38;2;{};{};{}", b.0, b.1, b.2);

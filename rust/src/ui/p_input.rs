@@ -257,9 +257,9 @@ impl Page for Keybinds {
                 if i > 0 { if let Some(l) = launcher_execs().get(i as usize - 1) { self.view.as_mut()?.cmd = l.1.clone(); } }
                 ok()
             }
-            "k_turnoff" => { let c = ms(&self.found[argi(rid)], "combo"); self.view.as_mut()?.off.push(c); ok() }
+            "k_turnoff" => { let c = ms(self.found.get(argi(rid))?, "combo"); self.view.as_mut()?.off.push(c); ok() }
             "k_other" => {
-                let f = self.found[argi(rid)].clone();
+                let f = self.found.get(argi(rid))?.clone();
                 if let Some(Value::Object(e)) = f.get("entry") { self.open(e, None); }
                 else if let Some(Value::Object(b)) = f.get("bind") {
                     let e = K::new_entry(&[("replaces", &ms(b, "combo")), ("keys", &ms(b, "combo")), ("kind", "original"),

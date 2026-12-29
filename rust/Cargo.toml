@@ -1,6 +1,6 @@
 [package]
 name = "hyprsidius"
-version = "8.2.1"
+version = "8.2.2"
 edition = "2021"
 description = "Set up and tune Omarchy, CachyOS (Hyprland or KDE) and Bazzite"
 license = "MIT"
@@ -30,4 +30,3 @@ opt-level = "s"
 lto = true
 codegen-units = 1
 strip = true
-panic = "abort"

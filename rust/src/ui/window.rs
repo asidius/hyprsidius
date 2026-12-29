@@ -396,16 +396,41 @@ fn key_name(t: &str) -> String {
     let mut cs = t.chars();
     let (Some(c), None) = (cs.next(), cs.next()) else { return String::new() };
     match c as u32 {
-        0x08 => "BACKSPACE".into(), 0x09 => "TAB".into(), 0x0a | 0x0d => "RETURN".into(), 0x1b => "ESCAPE".into(), 0x7f => "DELETE".into(), 0x20 => "SPACE".into(),
+        0x08 => "BACKSPACE".into(), 0x09 | 0x19 => "TAB".into(), 0x0a | 0x0d => "RETURN".into(), 0x1b => "ESCAPE".into(), 0x7f => "DELETE".into(), 0x20 => "SPACE".into(),
         0x10..=0x18 => String::new(),  // a modifier on its own: wait for the key
         0xF700 => "UP".into(), 0xF701 => "DOWN".into(), 0xF702 => "LEFT".into(), 0xF703 => "RIGHT".into(),
         n @ 0xF704..=0xF71B => format!("F{}", n - 0xF704 + 1),
         0xF727 => "INSERT".into(), 0xF729 => "HOME".into(), 0xF72B => "END".into(), 0xF72C => "PAGE_UP".into(), 0xF72D => "PAGE_DOWN".into(), 0xF731 => "PRINT".into(),
-        n if (0x21..0x7f).contains(&n) => c.to_uppercase().to_string(),
+        n if (0x21..0x7f).contains(&n) => symbol_key(c),
         _ => String::new(),
     }
 }
 
+
+/// Hyprland's name for the key that types this character (US layout: "!" is Shift+1, so the key is "1").
+/// A bare "," can't be stored at all, since commas separate the parts of a combination.
+fn symbol_key(c: char) -> String {
+    let base = match c {
+        '!' => '1', '@' => '2', '#' => '3', '$' => '4', '%' => '5', '^' => '6', '&' => '7', '*' => '8', '(' => '9', ')' => '0',
+        '_' => '-', '+' => '=', '{' => '[', '}' => ']', '|' => '\\', ':' => ';', '"' => '\'', '<' => ',', '>' => '.', '?' => '/', '~' => '`',
+        c => c,
+    };
+    match base {
+        ',' => "comma", '.' => "period", '/' => "slash", '-' => "minus", '=' => "equal", ';' => "semicolon", '\'' => "apostrophe",
+        '[' => "bracketleft", ']' => "bracketright", '\\' => "backslash", '`' => "grave",
+        c => return c.to_uppercase().to_string(),
+    }.into()
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn recorded_keys() {
+        for (typed, key) in [("a", "A"), ("!", "1"), (",", "comma"), ("<", "comma"), ("?", "slash"), ("5", "5")] {
+            assert_eq!(super::key_name(typed), key, "{typed}");
+        }
+    }
+}
 
 fn diag_text() -> String {
     let (own, libs, gfx) = crate::procinfo::mem_parts("self");

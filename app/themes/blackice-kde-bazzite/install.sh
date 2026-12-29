@@ -37,8 +37,9 @@ if [ "$DO_PKGS" = 1 ]; then
   # COPR repos for the two KWin effects (dropped into /etc/yum.repos.d, the Bazzite-documented way)
   addcopr(){ local o="$1" p="$2" f="/etc/yum.repos.d/_copr_$1-$2.repo"
     [ -f "$f" ] && return 0
-    curl -fsSL "https://copr.fedorainfracloud.org/coprs/$o/$p/repo/fedora-$FV/$o-$p-fedora-$FV.repo" -o /tmp/ng.repo \
-      && sudo install -m644 /tmp/ng.repo "$f" || warn "could not add COPR $o/$p"; rm -f /tmp/ng.repo; }
+    local t; t="$(mktemp)"
+    curl -fsSL "https://copr.fedorainfracloud.org/coprs/$o/$p/repo/fedora-$FV/$o-$p-fedora-$FV.repo" -o "$t" \
+      && sudo install -m644 "$t" "$f" || warn "could not add COPR $o/$p"; rm -f "$t"; }
   addcopr infinality kwin-effects-better-blur-dx
   addcopr matinlotfali KDE-Rounded-Corners
   LAYER=()
@@ -64,8 +65,9 @@ if [ "$DO_PKGS" = 1 ]; then
   FD="$DATA/fonts/NerdFonts"; mkdir -p "$FD"
   for z in JetBrainsMono NerdFontsSymbolsOnly; do
     ls "$FD"/${z}* >/dev/null 2>&1 && continue
-    curl -fsSL "https://github.com/ryanoasis/nerd-fonts/releases/latest/download/$z.tar.xz" -o "/tmp/$z.tar.xz" \
-      && mkdir -p "$FD/$z" && tar -xJf "/tmp/$z.tar.xz" -C "$FD/$z" && rm -f "/tmp/$z.tar.xz" || warn "font $z failed"
+    t="$(mktemp)"; curl -fsSL "https://github.com/ryanoasis/nerd-fonts/releases/latest/download/$z.tar.xz" -o "$t" \
+      && mkdir -p "$FD/$z" && tar -xJf "$t" -C "$FD/$z" || warn "font $z failed"
+    rm -f "$t"
   done
   fc-cache -f "$DATA/fonts" >/dev/null 2>&1 || true
 

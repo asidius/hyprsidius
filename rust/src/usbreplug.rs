@@ -86,6 +86,8 @@ fn kde_desktop() -> PathBuf { paths::home().join(".local/share/applications/hypr
 pub fn kde_key(key: &str) -> String {
     key.replace('+', " + ").split('+').map(str::trim).filter(|p| !p.is_empty()).map(|p| match p.to_uppercase().as_str() {
         "SUPER" | "META" | "WIN" => "Meta".to_string(), "CTRL" | "CONTROL" => "Ctrl".into(), "ALT" => "Alt".into(), "SHIFT" => "Shift".into(),
+        "COMMA" => ",".into(), "PERIOD" => ".".into(), "SLASH" => "/".into(), "MINUS" => "-".into(), "EQUAL" => "=".into(), "SEMICOLON" => ";".into(),
+        "APOSTROPHE" => "'".into(), "BRACKETLEFT" => "[".into(), "BRACKETRIGHT" => "]".into(), "BACKSLASH" => "\\".into(), "GRAVE" => "`".into(),
         _ => if p.chars().count() == 1 { p.to_uppercase() } else { let mut c = p.chars(); c.next().map(|f| f.to_uppercase().collect::<String>() + &c.as_str().to_lowercase()).unwrap_or_default() }
     }).collect::<Vec<_>>().join("+")
 }

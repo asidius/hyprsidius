@@ -375,7 +375,7 @@ impl Page for Windows {
                 quiet()
             }
             "winrule" => {
-                let w = self.wins()[argi(rid)].clone();
+                let Some(w) = self.wins().get(argi(rid)).cloned() else { return Some(toast("That window has closed")) };
                 let cls = self.view.as_ref().unwrap().0.clone();
                 let title = strip_title(&w);
                 let mut parts: Vec<String> = Regex::new(r" [-—–|] ").unwrap().split(&title).map(|p| p.trim().to_string()).filter(|p| !p.is_empty()).collect();

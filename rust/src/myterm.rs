@@ -66,11 +66,13 @@ pub fn export(path: &str) -> (bool, String) {
 pub fn import_file(path: &str) -> (bool, String) {
     let Some(list) = sys::run_out(&["tar", "-tvf", path]) else { return (false, "Not a Hyprsidius terminal setup file".into()) };
     if list.trim().is_empty() { return (false, "Not a Hyprsidius terminal setup file".into()); }
+    let Some(plain) = sys::run_out(&["tar", "-tf", path]) else { return (false, "Not a Hyprsidius terminal setup file".into()) };
     let mut files = 0;
     let mut names = vec![];
-    for l in list.lines() {
+    // the long listing gives each entry's type, the plain one its whole name (spaces included)
+    for (l, name) in list.lines().zip(plain.lines()) {
         let kind = l.chars().next().unwrap_or('?');
-        let name = l.split_whitespace().last().unwrap_or("").to_string();
+        let name = name.to_string();
         let ok = (kind == '-' || kind == 'd') && name.starts_with("config") && !name.starts_with('/') && !name.split('/').any(|p| p == "..");
         if !ok { continue; }
         if kind == '-' { files += 1; }

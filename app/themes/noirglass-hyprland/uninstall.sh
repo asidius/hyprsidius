@@ -37,7 +37,8 @@ if [ "$KEEP" = 0 ]; then
   B="$(ls -d "$CFG/noirglass-hyprland-backup-"* 2>/dev/null | sort | head -1)"
   if [ -n "$B" ]; then
     say "Restoring files from $B"
-    ( cd "$B" && find . -type f -o -type l ) | while read -r rel; do
+    # not hyprland.lua: only our line was added to it (removed above), and you may have edited it since
+    ( cd "$B" && find . \( -type f -o -type l \) ! -name .noirglass-hyprland ! -path ./.config/hypr/hyprland.lua ) | while read -r rel; do
       rel="${rel#./}"; mkdir -p "$HOME/$(dirname "$rel")"; cp -a "$B/$rel" "$HOME/$rel"
     done
     [ -e "$B/.config/gtk-3.0/gtk.css" ] || rm -f "$CFG/gtk-3.0/gtk.css"

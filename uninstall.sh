@@ -24,6 +24,23 @@ command -v systemctl >/dev/null && systemctl --user daemon-reload >/dev/null 2>&
 
 pkill -f '(^|/)hyprsidius( --daemon| --tray| --page .*)?$' 2>/dev/null
 
+# Omarchy bar: its own workspaces widget back
+if [ -d "$C/omarchy/plugins/hyprsidius.workspaces" ]; then
+  if command -v omarchy >/dev/null; then
+    omarchy plugin enable omarchy.workspaces >/dev/null 2>&1
+    omarchy plugin disable hyprsidius.workspaces >/dev/null 2>&1
+  fi
+  rm -rf "$C/omarchy/plugins/hyprsidius.workspaces"
+fi
+# Omarchy's shell on CachyOS lives in Hyprsidius's folder: stop it and give Noctalia its start lines back
+pkill -f "quickshell.*$SHARE/hyprsidius/omarchy-shell/shell" 2>/dev/null
+pkill -f "$SHARE/hyprsidius/omarchy-shell/bin/omarchy-launch-shell" 2>/dev/null
+if [ -d "$C/hypr" ]; then
+  grep -rlF '[hyprsidius-off] ' "$C/hypr" --include='*.lua' --include='*.conf' 2>/dev/null | while read -r f; do
+    sed -i -E 's/^([[:space:]]*)(--|#) \[hyprsidius-off\] /\1/' "$f"
+  done
+fi
+
 # Hyprland: startup and include lines (the old file is kept as .hyprsidius-bak)
 for f in "$C/hypr/hyprland.lua" "$C/hypr/hyprland.conf" "$C/hypr/user.lua"; do
   [ -f "$f" ] && grep -q 'hyprsidius' "$f" && sed -i.hyprsidius-bak \

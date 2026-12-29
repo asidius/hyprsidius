@@ -120,7 +120,7 @@ fn run(a: &[&str]) -> i32 {
             if ok { 0 } else { 1 }
         }
         ["--tray-on"] => {
-            if !hooks::watcher_present() { println!("!! The tray still can't start. Send this to Claude."); return 0; }
+            if !hooks::watcher_present() { println!("!! The tray still can't start: your bar isn't showing one. Add a tray widget to the bar, then try again."); return 0; }
             let mut cfg = config::load_config();
             cfg.insert("tray".into(), serde_json::json!(true));
             let _ = config::save_config(&cfg);
