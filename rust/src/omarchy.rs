@@ -114,12 +114,30 @@ pub fn noctalia_off() -> usize {
         }
     }
     let units = sys::run_out(&["systemctl", "--user", "list-unit-files", "--no-legend", "noctalia*"]).unwrap_or_default();
+    let mut were = disabled_units();
     for u in units.split_whitespace().filter(|u| u.starts_with("noctalia")) {
+        // note the ones that were on, so switching back turns on exactly those
+        if sys::run_ok(&["systemctl", "--user", "is-enabled", "--quiet", u]) && !were.iter().any(|w| w == u) { were.push(u.to_string()); }
+        if !were.is_empty() {
+            let _ = std::fs::create_dir_all(paths::config_dir());
+            let _ = std::fs::write(units_file(), were.join("\n") + "\n");
+        }
         sys::run_ok(&["systemctl", "--user", "disable", "--now", u]);
         n += 1;
     }
     sys::run_ok(&["pkill", "-f", "noctalia"]);
     n
+}
+
+fn units_file() -> PathBuf { paths::config_dir().join("noctalia-units") }
+
+fn disabled_units() -> Vec<String> {
+    std::fs::read_to_string(units_file()).unwrap_or_default().split_whitespace().map(String::from).collect()
+}
+
+/// Uninstalling: give back everything switching to Omarchy's shell turned off.
+pub fn restore() {
+    if active(&config::load_config()) { switch_off(); } else if units_file().exists() { noctalia_on(); }
 }
 
 pub fn noctalia_on() {
@@ -129,6 +147,8 @@ pub fn noctalia_on() {
         let t = String::from_utf8_lossy(&b).into_owned();
         if pat.is_match(&t) { let _ = std::fs::write(&f, pat.replace_all(&t, "$1").into_owned()); }
     }
+    for u in disabled_units() { sys::run_ok(&["systemctl", "--user", "enable", "--now", &u]); }
+    let _ = std::fs::remove_file(units_file());
     if !noctalia_packages().is_empty() && !noctalia_running() {
         let argv: Vec<String> = match sys::which("noctalia-shell") { Some(e) => vec![e.to_string_lossy().into_owned()], None => vec!["qs".into(), "-c".into(), "noctalia-shell".into()] };
         sys::spawn_detached(&argv);

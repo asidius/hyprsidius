@@ -24,6 +24,9 @@ command -v systemctl >/dev/null && systemctl --user daemon-reload >/dev/null 2>&
 
 pkill -f '(^|/)hyprsidius( --daemon| --tray| --page .*)?$' 2>/dev/null
 
+# Waybar's workspaces and Noctalia's services, as they were
+[ -x "$HOME/.local/bin/hyprsidius" ] && "$HOME/.local/bin/hyprsidius" --restore
+
 # Omarchy bar: its own workspaces widget back
 if [ -d "$C/omarchy/plugins/hyprsidius.workspaces" ]; then
   if command -v omarchy >/dev/null; then

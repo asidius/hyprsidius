@@ -716,6 +716,75 @@ pub fn sync_waybar_workspaces(cfg: &Cfg, reload: bool) -> bool {
     true
 }
 
+/// The hyprland/workspaces module's byte range in a Waybar config.
+fn waybar_block(text: &str) -> Option<(usize, usize)> {
+    let m = Regex::new(r#""hyprland/workspaces"\s*:\s*\{"#).unwrap().find(text)?;
+    Some((m.start(), jsonc_block(text, m.end() - 1)?))
+}
+
+/// A `"persistent-workspaces": {...}` entry's byte range in a block.
+fn persistent(block: &str) -> Option<(usize, usize)> {
+    let m = Regex::new(r#""persistent-workspaces"\s*:\s*\{"#).unwrap().find(block)?;
+    Some((m.start(), jsonc_block(block, m.end() - 1)?))
+}
+
+/// Put back the two settings we change, as they were in `orig`. Everything else you edited since stays.
+fn unpatch_waybar(text: &str, orig: &str) -> Option<String> {
+    let (start, end) = waybar_block(text)?;
+    let (ostart, oend) = waybar_block(orig)?;
+    let (mut block, old) = (text[start..end].to_string(), &orig[ostart..oend]);
+    if let Some((a, b)) = persistent(&block) {
+        match persistent(old) {
+            Some((c, d)) => block.replace_range(a..b, &old[c..d]),
+            None => {
+                // ours: take its comma and its line with it
+                let after = block[b..].trim_start();
+                let (from, to) = if after.starts_with(',') {
+                    (block[..a].trim_end().len(), block.len() - after.len() + 1)
+                } else {
+                    (block[..a].trim_end().trim_end_matches(',').len(), b)
+                };
+                block.replace_range(from..to, "");
+            }
+        }
+    }
+    if Regex::new(r#""all-outputs"\s*:\s*true"#).unwrap().is_match(old) {
+        block = Regex::new(r#"("all-outputs"\s*:\s*)false"#).unwrap().replace_all(&block, "${1}true").into_owned();
+    }
+    Some(format!("{}{}{}", &text[..start], block, &text[end..]))
+}
+
+/// Undo `sync_waybar_workspaces` (uninstalling).
+pub fn restore_waybar() {
+    for name in ["waybar/config.jsonc", "waybar/config"] {
+        let path = paths::xdg_config().join(name);
+        let backup = path.with_file_name(format!("{}.pre-hyprsidius", path.file_name().unwrap().to_string_lossy()));
+        let (Ok(text), Ok(orig)) = (std::fs::read_to_string(&path), std::fs::read_to_string(&backup)) else { continue };
+        let Some(new) = unpatch_waybar(&text, &orig) else { continue };
+        if std::fs::write(&path, new).is_ok() {
+            let _ = std::fs::remove_file(&backup);
+            crate::sys::run_ok(&["pkill", "-SIGUSR2", "-x", "waybar"]);
+        }
+    }
+}
+
+#[cfg(test)]
+mod waybar_tests {
+    use super::unpatch_waybar;
+
+    #[test]
+    fn restore_undoes_only_our_changes() {
+        // added by us; a later edit elsewhere survives
+        let orig = "{\n  \"height\": 30,\n  \"hyprland/workspaces\": {\n    \"all-outputs\": true\n  }\n}\n";
+        let ours = "{\n  \"height\": 40,\n  \"hyprland/workspaces\": {\n    \"persistent-workspaces\": { \"1\": [\"DP-1\"] },\n    \"all-outputs\": false\n  }\n}\n";
+        assert_eq!(unpatch_waybar(ours, orig).unwrap(), orig.replace("30", "40"));
+        // replaced by us
+        let orig = "{\"hyprland/workspaces\": {\"persistent-workspaces\": {\"*\": 5}}}";
+        let ours = "{\"hyprland/workspaces\": {\"persistent-workspaces\": { \"1\": [\"DP-1\"] }}}";
+        assert_eq!(unpatch_waybar(ours, orig).unwrap(), orig);
+    }
+}
+
 /// Keep our rules file loaded last. True if it fixed something.
 pub fn guard_include() -> bool {
     if !paths::lua_conf().exists() || !paths::rules_file().exists() || config::load_config().get("integration_off").map(py::truthy).unwrap_or(false) {

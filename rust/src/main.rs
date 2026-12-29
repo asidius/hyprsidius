@@ -129,6 +129,7 @@ fn run(a: &[&str]) -> i32 {
             0
         }
         ["--wallpaper-theme"] => match omtheme::sync(true) { Ok(c) => { println!("{}", if c { "Theme applied" } else { "Nothing to do" }); 0 } Err(e) => { println!("{}", e); 1 } },
+        ["--restore"] => { rules::restore_waybar(); omarchy::restore(); 0 }
         ["--post-theme"] => { hooks::post_theme(); 0 }
         ["--post-install"] => { hooks::post_install(); 0 }
         ["--omarchy-shell-on", rest @ ..] => { let (ok, m) = omarchy::switch_on(rest.first().copied()); println!("{}", m); if ok { 0 } else { 1 } }
