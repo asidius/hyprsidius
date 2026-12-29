@@ -28,6 +28,9 @@ pub fn themes() -> Vec<Theme> {
 
 /// Why this theme can't be installed here, or "".
 pub fn theme_blocked(t: &Theme) -> &'static str {
+    if crate::osdetect::is_ryoku() {
+        return "Ryoku detected. This theme replaces the bar, terminal and GTK theme that Ryoku manages.";
+    }
     if (t.id == "noirglass" || t.id == "blackice") && crate::osdetect::is_omarchy() {
         return "Omarchy detected. This theme replaces the bar, terminal and GTK theme, which clashes with Omarchy's own themes.";
     }

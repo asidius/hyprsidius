@@ -25,7 +25,7 @@ command -v systemctl >/dev/null && systemctl --user daemon-reload >/dev/null 2>&
 pkill -f '(^|/)hyprsidius( --daemon| --tray| --page .*)?$' 2>/dev/null
 
 # Hyprland: startup and include lines (the old file is kept as .hyprsidius-bak)
-for f in "$C/hypr/hyprland.lua" "$C/hypr/hyprland.conf"; do
+for f in "$C/hypr/hyprland.lua" "$C/hypr/hyprland.conf" "$C/hypr/user.lua"; do
   [ -f "$f" ] && grep -q 'hyprsidius' "$f" && sed -i.hyprsidius-bak \
     -e '/^[[:space:]]*\(--\|#\) hyprsidius\( rules\)\?[[:space:]]*$/d' \
     -e '/require("hyprsidius-rules")/d' \

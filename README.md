@@ -1,9 +1,12 @@
 # Hyprsidius
 
+![Hyprsidius on Ryoku](docs/screenshot.png)
+
 One app to set up my PCs, whichever OS they run. It detects the setup and shows only what fits it:
 
 | Setup | Pages |
 |---|---|
+| Ryoku (Arch or CachyOS edition) | Windows, scenes, workspaces, monitors, keybinds, mouse, apps, gaming, programs, System, Settings. Under niri: gaming, programs, System, Settings |
 | Omarchy | Hyprland tools (windows, scenes, workspaces, monitors, keybinds, ...), System |
 | CachyOS Hyprland | Hyprland tools, Noir Glass or Black ICE for Hyprland, System |
 | CachyOS KDE | Noir Glass 1.6.6 or Black ICE for KDE + border settings, apps (pacman/AUR), Gaming, Terminal, System |
@@ -11,6 +14,13 @@ One app to set up my PCs, whichever OS they run. It detects the setup and shows 
 
 System (every setup): **Replug USB** cuts every USB device off for a few seconds and connects it again
 (fixes USB audio dongles that come up quiet after a shutdown), optionally after every login.
+### Ryoku
+
+Detected by `/etc/ryoku-release`. Ryoku manages its own look, so Look, themes, Power, Terminal and the Omarchy bar are hidden,
+and imported border or blur settings are not applied. Hyprsidius adds its line to `~/.config/hypr/user.lua`
+(updates never touch it), not `hyprland.lua`. The workspace lock (1-5 and gaming) still applies.
+Not yet tested on a real Ryoku machine.
+
 Wrong setup detected? System > Your setup > Choose it myself.
 
 ## Install or update
@@ -40,7 +50,7 @@ Remove an applied theme in the app first. Settings are kept unless you say other
 | Launcher | `~/.local/share/applications/dev.ptdev.Hyprsidius.desktop` |
 | Icons | `~/.local/share/icons/hicolor/` |
 | Settings and backups | `~/.config/hyprsidius/` |
-| Generated Hyprland file | `~/.config/hypr/hyprsidius-rules.lua` (loaded by one line in `hyprland.lua`) |
+| Generated Hyprland file | `~/.config/hypr/hyprsidius-rules.lua` (loaded by one line in `hyprland.lua`; `user.lua` on Ryoku) |
 
 Since 7.0.0 Hyprsidius is a single Rust program (window, background service and tray icon), about 30 MB of
 memory with the window open and 13 MB for the service and tray. It needs no Python or Qt. The install and setup scripts stay shell scripts.
@@ -59,3 +69,8 @@ cd rust; cargo build --release        # target/release/hyprsidius
 2. Build the release binary and put it on the `bin` branch (`hyprsidius-x86_64` and its `.sha256`), which
    `install.sh` downloads. The workflow in `.github/workflows/release.yml` does this on push when it can.
 3. Commit and push to `main`. Installed copies show the update banner the next time the app opens.
+
+## Look
+
+The same dossier style as MiniNord and MiniAgent: paper on ink, JetBrains Mono and Playfair Display
+(both under the SIL Open Font License), a kana subset of Noto Serif CJK, and Mini's line art.

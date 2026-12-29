@@ -36,7 +36,14 @@ pub fn backup_dir() -> PathBuf { config_dir().join("backups") }
 pub fn old_config_dir() -> PathBuf { xdg_config().join("hypr-floatsize") }
 pub fn hypr_dir() -> PathBuf { xdg_config().join("hypr") }
 pub fn hypr_conf() -> PathBuf { hypr_dir().join("hyprland.conf") }
-pub fn lua_conf() -> PathBuf { hypr_dir().join("hyprland.lua") }
+pub fn main_lua() -> PathBuf { hypr_dir().join("hyprland.lua") }
+/// The Lua file our lines go in. Ryoku's updates replace hyprland.lua; user.lua is yours and loads last.
+pub fn lua_conf() -> PathBuf {
+    if !crate::osdetect::is_ryoku() || !main_lua().exists() { return main_lua(); }
+    let f = hypr_dir().join("user.lua");
+    if !f.exists() { let _ = std::fs::write(&f, "-- Your Hyprland overrides\n"); }
+    f
+}
 pub fn rules_file() -> PathBuf { hypr_dir().join("hyprsidius-rules.lua") }
 pub fn old_rules_file() -> PathBuf { hypr_dir().join("hypr-floatsize-rules.lua") }
 pub fn pid_file() -> PathBuf { runtime().join("hyprsidius.pid") }

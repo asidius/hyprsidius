@@ -157,7 +157,7 @@ pub fn shell_launch_cmd() -> String {
 
 fn omarchy_shell_lines(cfg: &Cfg) -> Vec<String> {
     let dir = shell_dir();
-    if !cfg.get("omarchy_shell").map(py::truthy).unwrap_or(false) || !dir.join("shell/shell.qml").exists() {
+    if crate::osdetect::is_ryoku() || !cfg.get("omarchy_shell").map(py::truthy).unwrap_or(false) || !dir.join("shell/shell.qml").exists() {
         return vec![];
     }
     let d = dir.to_string_lossy().into_owned();
@@ -338,7 +338,7 @@ pub fn build_lua(cfg: &Cfg, profile: Option<&str>) -> String {
     // appearance
     let ap = cfg.get("appearance").cloned().unwrap_or(json!({}));
     let bl = cfg.get("blur").cloned().unwrap_or(json!({}));
-    if gb(&bl, "managed") {
+    if gb(&bl, "managed") && !crate::osdetect::is_ryoku() {   // Ryoku Settings owns the look
         out.push("-- Blur".into());
         out.push(format!("pcall(hl.config, {{ decoration = {{ blur = {{ enabled = {}, size = {}, passes = {} }} }} }})",
                          if gb_or(&bl, "enabled", true) { "true" } else { "false" },
@@ -347,7 +347,7 @@ pub fn build_lua(cfg: &Cfg, profile: Option<&str>) -> String {
                          num(bl.get("brightness").unwrap_or(&json!(0.75))), num(bl.get("vibrancy").unwrap_or(&json!(0)))));
         out.push("".into());
     }
-    if gb(&ap, "enabled") {
+    if gb(&ap, "enabled") && !crate::osdetect::is_ryoku() {
         out.push("-- Borders and gaps".into());
         let active: Vec<String> = ap["active"].as_array().cloned().unwrap_or_default().iter().map(py::s).collect();
         let mut act: Vec<String> = active.iter().take(if gb(&ap, "gradient") { 2 } else { 1 }).cloned().collect();
@@ -508,6 +508,15 @@ pub fn write_rules(cfg: &Cfg, profile: Option<&str>) -> bool {
 }
 
 pub fn set_rules_include(on: bool) -> std::io::Result<()> {
+    // Ryoku: drop a line an earlier version put in hyprland.lua
+    if paths::lua_conf() != paths::main_lua() {
+        if let Ok(t) = std::fs::read_to_string(paths::main_lua()) {
+            if t.lines().any(|l| INCLUDE_LINES.contains(&l.trim())) {
+                let kept: Vec<&str> = t.lines().filter(|l| !INCLUDE_LINES.contains(&l.trim())).collect();
+                std::fs::write(paths::main_lua(), kept.join("\n") + "\n")?;
+            }
+        }
+    }
     let f = paths::lua_conf();
     let old = std::fs::read_to_string(&f)?;
     let mut lines = crate::sys::tidy(old.lines().filter(|l| !INCLUDE_LINES.contains(&l.trim())).map(String::from).collect());

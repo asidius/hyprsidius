@@ -10,12 +10,13 @@ pub const OMARCHY: &str = "omarchy";
 pub const CACHY_HYPR: &str = "cachyos-hyprland";
 pub const CACHY_KDE: &str = "cachyos-kde";
 pub const BAZZITE: &str = "bazzite";
-pub const ORDER: [&str; 4] = [OMARCHY, CACHY_HYPR, CACHY_KDE, BAZZITE];
+pub const RYOKU: &str = "ryoku";
+pub const ORDER: [&str; 5] = [OMARCHY, CACHY_HYPR, CACHY_KDE, BAZZITE, RYOKU];
 
 pub fn label(k: &str) -> &'static str {
-    match k { OMARCHY => "Omarchy", CACHY_HYPR => "CachyOS Hyprland", CACHY_KDE => "CachyOS KDE", BAZZITE => "Bazzite KDE", _ => "" }
+    match k { OMARCHY => "Omarchy", CACHY_HYPR => "CachyOS Hyprland", CACHY_KDE => "CachyOS KDE", BAZZITE => "Bazzite KDE", RYOKU => "Ryoku", _ => "" }
 }
-pub fn is_hyprland(k: &str) -> bool { k == OMARCHY || k == CACHY_HYPR }
+pub fn is_hyprland(k: &str) -> bool { k == OMARCHY || k == CACHY_HYPR || k == RYOKU }
 pub fn is_kde(k: &str) -> bool { k == CACHY_KDE || k == BAZZITE }
 
 pub fn os_release(path: &str) -> HashMap<String, String> {
@@ -40,6 +41,16 @@ pub fn is_omarchy() -> bool {
         || which_real("omarchy-version") || which_real("omarchy-menu")
 }
 
+/// Ryoku ships /etc/ryoku-release on top of Arch or CachyOS, so os-release alone can't tell it apart.
+pub fn is_ryoku() -> bool {
+    Path::new(&std::env::var("HYPRSIDIUS_RYOKU_RELEASE").unwrap_or_else(|_| "/etc/ryoku-release".into())).exists()
+}
+
+/// On Ryoku in niri or another compositor: the Hyprland pages don't apply.
+pub fn ryoku_without_hyprland() -> bool {
+    desktop() != "hyprland" && !std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default().is_empty()
+}
+
 /// 'hyprland', 'kde' or '' for the session this runs in.
 pub fn desktop() -> &'static str {
     let env = |k: &str| std::env::var(k).unwrap_or_default();
@@ -61,6 +72,9 @@ pub fn detect() -> (&'static str, &'static str, String) {
     let pretty = |d: &str| rel.get("PRETTY_NAME").cloned().unwrap_or_else(|| d.to_string());
     if ids.contains("bazzite") {
         return (BAZZITE, "sure", format!("/etc/os-release says {}", pretty("Bazzite")));
+    }
+    if is_ryoku() {
+        return (RYOKU, "sure", "/etc/ryoku-release is present".into());
     }
     if is_omarchy() {
         return (OMARCHY, "sure", "Omarchy's files are installed".into());

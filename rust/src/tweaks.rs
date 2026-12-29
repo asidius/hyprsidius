@@ -27,7 +27,7 @@ pub fn proton_script(os: &str) -> String {
     if os == BAZZITE {
         return "flatpak install -y --user flathub com.vysp3r.ProtonPlus && echo && echo 'Open ProtonPlus, pick Steam, add Proton-CachyOS, then restart Steam.'".into();
     }
-    if os == OMARCHY && !cachy_repos() { return String::new(); }
+    if (os == OMARCHY || os == O::RYOKU) && !cachy_repos() { return String::new(); }
     "p=proton-cachyos-slr; pacman -Si $p >/dev/null 2>&1 || p=proton-cachyos; sudo env OMARCHY_ALLOW_DIRECT_PACMAN=1 pacman -S --needed --noconfirm $p protonplus && echo && echo 'Restart Steam, then pick proton-cachyos per game (Properties > Compatibility).'".into()
 }
 
@@ -42,6 +42,10 @@ pub fn launch_options(os: &str, gpu: Option<&str>) -> Vec<(String, String, Strin
         (vec![("Best default".to_string(), format!("{}performance mode while the game runs", if amd { "FSR 4 for games with FSR 3.1 or newer, and " } else { "" }), format!("{}game-performance %command%", fsr)),
               ("With MangoHud".into(), "Same, plus your overlay".into(), format!("{}game-performance mangohud %command%", fsr))], format!("{}game-performance ", fsr))
     };
+    if os == O::RYOKU && sys::which("game-performance").is_none() {  // Arch edition without cachyos-settings
+        for r in rows.iter_mut() { r.2 = r.2.replace("game-performance ", ""); r.1 = r.1.replace(", and performance mode while the game runs", "").replace("performance mode while the game runs", "Plain Proton"); }
+        return rows;
+    }
     rows.push(("If a game hangs or the audio drifts".into(), "Turns off NTSYNC for that game".into(), format!("PROTON_NO_NTSYNC=1 {}%command%", lead)));
     rows
 }
@@ -64,6 +68,8 @@ pub fn newpc_plan(os: &str) -> Vec<&'static str> {
         O::CACHY_HYPR => vec!["steam", "proton", "mangohud", "terminal"],
         O::CACHY_KDE => vec!["apps", "steam", "proton", "mangohud", "noirglass", "terminal"],
         BAZZITE => vec!["apps", "proton", "mangohud", "noirglass", "terminal"],
+        O::RYOKU if cachy_repos() => vec!["steam", "proton", "mangohud"],
+        O::RYOKU => vec!["steam", "mangohud"],
         _ => vec![],
     }
 }

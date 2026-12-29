@@ -228,8 +228,8 @@ impl Page for Settings {
         let mut out = vec![sec0("Service", vec![
             switch("svc", "Background service", running, if running { "Running · applies layouts when apps float, move workspace or open" } else { "Stopped · applies layouts when apps float, move workspace or open" }, true),
             switch("auto", "Start with Hyprland", sys::has_autostart(), &format!("Adds a startup line to {}", tilde(&sys::conf_file().to_string_lossy())), true),
-            switch("native", "Hyprland integration", rules::has_rules_include(false), if lua { "Needed for instant placement, shortcuts, borders and monitor settings. Adds one line to ~/.config/hypr/hyprland.lua" } else { "Needs a Lua config (Hyprland 0.55+)" }, lua),
-            switch("float", "Open Hyprsidius as a floating window", c.get("float_self").map(py::truthy).unwrap_or(true), "Centred and floating above your other windows, like Noctalia's settings", true),
+            switch("native", "Hyprland integration", rules::has_rules_include(false), if !lua { "Needs a Lua config (Hyprland 0.55+)" } else if O::is_ryoku() { "Needed for instant placement, shortcuts and monitor settings. Adds one line to ~/.config/hypr/user.lua" } else { "Needed for instant placement, shortcuts, borders and monitor settings. Adds one line to ~/.config/hypr/hyprland.lua" }, lua),
+            switch("float", "Open Hyprsidius as a floating window", c.get("float_self").map(py::truthy).unwrap_or(true), "Centred and floating above your other windows, like a settings pop-up", true),
             switch("tray", "Tray icon", tray_on, "", true),
             with(choice("tstyle", "Tray icon style", &misc::TRAY_STYLES.iter().map(|x| x.1.to_string()).collect::<Vec<_>>(), styles.iter().position(|x| *x == cur_style).unwrap_or(0) as i64, "", tray_on, None, None),
                  vec![("icons", json!(styles.iter().map(|s| ticon(s)).collect::<Vec<_>>())), ("icon", json!(ticon(cur_style)))]),

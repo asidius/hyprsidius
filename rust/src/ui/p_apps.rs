@@ -217,7 +217,7 @@ impl Page for Gaming {
         let mut rows: Vec<Value> = self.opts.iter().enumerate().map(|(i, (t, why, o))| info(&format!("lo:{}", i), t, why,
             vec![("value", json!(o)), ("mono", json!(true)), ("actions", json!([acti(&format!("copy:{}", i), "edit-copy-symbolic", "Copy")]))])).collect();
         if gpu.as_deref() != Some("amd") { rows.push(note("nofsr", "No FSR 4 here", "FSR 4 needs an AMD Radeon card, so it's left out", false, None)); }
-        if os == O::OMARCHY && sys::which("game-performance").is_none() { rows.push(note("nogp", "game-performance isn't installed yet", "It comes with cachyos-settings: add the CachyOS repos first", false, None)); }
+        if (os == O::OMARCHY || os == O::RYOKU) && sys::which("game-performance").is_none() { rows.push(note("nogp", "game-performance isn't installed yet", "It comes with cachyos-settings: add the CachyOS repos first", false, None)); }
         if os == O::BAZZITE { rows.push(note("bzgp", "No game-performance or gamemoderun on Bazzite", "Bazzite doesn't ship GameMode, and gamemoderun stops games launching there", false, None)); }
         out.push(sec("Steam launch options", rows, "Click to copy, then paste into Steam: game > Properties > Launch Options. Use them with proton-cachyos as the game's compatibility tool.", vec![]));
         let mh = apps::mangohud_conf();

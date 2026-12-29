@@ -406,11 +406,6 @@ fn key_name(t: &str) -> String {
     }
 }
 
-fn pick_font(prefs: &[&str], fallback: &str) -> String {
-    let fams = sys::run_out(&["fc-list", ":", "family"]).unwrap_or_default();
-    let all: Vec<&str> = fams.lines().flat_map(|l| l.split(',')).map(|s| s.trim()).collect();
-    prefs.iter().find(|p| all.contains(p)).map(|s| s.to_string()).unwrap_or(fallback.into())
-}
 
 fn diag_text() -> String {
     let (own, libs, gfx) = crate::procinfo::mem_parts("self");
@@ -456,8 +451,6 @@ pub fn run(start_page: Option<String>) -> i32 {
     let col = crate::ui::theme::colours();
     t.set_accent(colour(&col.0));
     t.set_accent_text(colour(&col.1));
-    t.set_ui(ss(pick_font(&["Inter", "Inter Variable", "Geist", "SF Pro Display", "Noto Sans", "Cantarell"], "sans-serif")));
-    t.set_mono(ss(pick_font(&["JetBrainsMono Nerd Font", "JetBrains Mono", "CaskaydiaMono Nerd Font", "Fira Code", "DejaVu Sans Mono"], "monospace")));
     let ic = |n: &str| icon(n).0;
     t.set_go_next(ic("go-next-symbolic"));
     t.set_pan_down(ic("pan-down-symbolic"));

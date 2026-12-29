@@ -8,6 +8,9 @@ use serde_json::{json, Map, Value};
 pub const PAGES_HYPR: [&str; 15] = ["windows", "scenes", "wsbehave", "monitors", "look", "omarchyshell", "keybinds", "mouse", "apps",
     "gaming", "terminal", "power", "processes", "system", "settings"];
 pub const PAGES_KDE: [&str; 5] = ["noirglass", "kdeapps", "gaming", "terminal", "system"];
+// Ryoku has its own settings for the look, power, terminal and bar: those pages stay out.
+pub const PAGES_RYOKU: [&str; 11] = ["windows", "scenes", "wsbehave", "monitors", "keybinds", "mouse", "apps", "gaming", "processes", "system", "settings"];
+pub const PAGES_RYOKU_OTHER: [&str; 4] = ["gaming", "processes", "system", "settings"];
 pub const NAV_GROUPS: [&str; 4] = ["Desktop", "Input", "Apps and gaming", "System"];
 
 pub fn title(k: &str) -> &'static str {
@@ -60,7 +63,8 @@ pub fn words(k: &str) -> &'static str {
 }
 
 pub fn page_keys(os: &str) -> Vec<&'static str> {
-    let mut keys: Vec<&str> = if O::is_hyprland(os) { PAGES_HYPR.iter().copied().filter(|k| *k != "omarchyshell" || (os == O::CACHY_HYPR && crate::omarchy::active(&crate::config::load_config()))).collect() }
+    let mut keys: Vec<&str> = if os == O::RYOKU { if O::ryoku_without_hyprland() { PAGES_RYOKU_OTHER.to_vec() } else { PAGES_RYOKU.to_vec() } }
+                              else if O::is_hyprland(os) { PAGES_HYPR.iter().copied().filter(|k| *k != "omarchyshell" || (os == O::CACHY_HYPR && crate::omarchy::active(&crate::config::load_config()))).collect() }
                               else { PAGES_KDE.to_vec() };
     keys.sort_by_key(|k| NAV_GROUPS.iter().position(|g| *g == nav(k).1).unwrap_or(99));
     keys
