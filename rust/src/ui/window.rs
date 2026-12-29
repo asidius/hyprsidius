@@ -461,7 +461,7 @@ pub fn run(start_page: Option<String>) -> i32 {
     t.set_computer(ic("computer-symbolic"));
     t.set_close(ic("window-close-symbolic|process-stop-symbolic"));
     t.set_power(ic("system-shutdown-symbolic|application-exit-symbolic"));
-    t.set_logo(icons::file(&paths::app_dir().join("icons/hyprsidius.svg").to_string_lossy()));
+    t.set_logo(icons::file(&paths::app_dir().join("icons/logo.png").to_string_lossy()));
 
     let wake: std::sync::Arc<dyn Fn() + Send + Sync> = std::sync::Arc::new(|| {
         let _ = slint::invoke_from_event_loop(|| if let Some(a) = app() { if a.engine.borrow_mut().drain() { a.after(); } });

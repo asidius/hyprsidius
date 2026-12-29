@@ -379,6 +379,11 @@ pub fn build_lua(cfg: &Cfg, profile: Option<&str>) -> String {
                             lua_q(&format!("^{}$", re_escape(paths::APP_ID)))), "".into()]);
     }
 
+    // before the per-app rules, so a rule that tiles an app still wins
+    if cfg.get("float_all").map(py::truthy).unwrap_or(false) {
+        out.extend(["-- Float everything, everywhere".into(), "pcall(hl.window_rule, { name = \"hyprsidius-float-all\", match = { class = \".*\" }, float = true })".into(), "".into()]);
+    }
+
     let wb = cfg.get("ws_behaviour").cloned().unwrap_or(json!({}));
     let fs = wsbehave::build_float_sizes(&wb);
     if !fs.is_empty() {

@@ -2,7 +2,7 @@
 
 use super::base::*;
 use crate::config::{self as C, gb, gs};
-use crate::{ipc, place, procinfo, py, rules};
+use crate::{ipc, memory, place, procinfo, py, rules, wsbehave};
 use regex::Regex;
 use serde_json::{json, Map, Value};
 
@@ -29,7 +29,7 @@ pub fn rule_summary(r: &Value) -> String {
     }
     if rules::opens_with_rule(r) { bits.push("on open".into()); }
     let ws = py::s(r.get("workspace").unwrap_or(&Value::Null));
-    if !ws.trim().is_empty() && !r.get("workspace").map(|w| w.is_null()).unwrap_or(true) { bits.push(format!("workspace {}", ws)); }
+    if !ws.trim().is_empty() && !r.get("workspace").map(|w| w.is_null()).unwrap_or(true) { bits.push(format!("only on workspace {}", ws)); }
     if py::truthy(r.get("profile").unwrap_or(&Value::Null)) { bits.push(format!("profile {}", gs(r, "profile"))); }
     if gb(r, "pin") { bits.push("pinned".into()); }
     if !gb(r, "enabled") { bits.push("off".into()); }
@@ -60,8 +60,29 @@ fn wsize(c: &Value) -> (String, String) {
     (s.first().map(py::s).unwrap_or_default(), s.get(1).map(py::s).unwrap_or_default())
 }
 
-pub struct Windows { d: Map<String, Value>, view: Option<(String, Vec<Value>)> }
-impl Windows { pub fn new() -> Self { Windows { d: Map::new(), view: None } } }
+/// `fresh` is the untouched starter rule of an app with none yet: it isn't saved unless changed.
+/// `home` is the workspace picked in the editor ("" = anywhere), if it was changed.
+pub struct Windows { d: Map<String, Value>, view: Option<(String, Vec<Value>)>, fresh: Option<Value>, home: Option<String> }
+impl Windows { pub fn new() -> Self { Windows { d: Map::new(), view: None, fresh: None, home: None } } }
+
+/// The workspace assignment covering this app, if any.
+fn home_of(cfg: &C::Cfg, cls: &str) -> Option<Value> {
+    wsbehave::effective_homes(cfg).into_iter().map(Value::Object)
+        .find(|h| !gs(h, "class").is_empty() && gs(h, "title").is_empty() && wsbehave::class_matches(&gs(h, "class"), cls))
+}
+
+fn set_home(cfg: &mut C::Cfg, cls: &str, ws: &str) -> Option<Value> {
+    let old = home_of(cfg, cls);
+    if ws.is_empty() && old.is_none() { return None; }
+    let class = old.as_ref().map(|h| gs(h, "class")).unwrap_or_else(|| wsbehave::class_regex(&[cls]));
+    let new = if ws.is_empty() { json!({"class": class, "title": "", "removed": true}) }
+              else { json!({"class": class, "title": "", "workspace": ws, "silent": old.map(|h| gb(&h, "silent")).unwrap_or(false)}) };
+    let mut all = cfg.get("app_homes").and_then(|v| v.as_array()).cloned().unwrap_or_default();
+    all.retain(|h| wsbehave::home_key(h) != wsbehave::home_key(&new));
+    all.push(new.clone());
+    cfg.insert("app_homes".into(), Value::Array(all));
+    Some(new)
+}
 
 fn rules_of(cfg: &C::Cfg) -> Vec<Value> { cfg.get("rules").and_then(|v| v.as_array()).cloned().unwrap_or_default() }
 
@@ -80,6 +101,7 @@ impl Windows {
         }
         let tag = if rs.is_empty() { Value::Null } else { json!(format!("{} rule{}", rs.len(), if rs.len() != 1 { "s" } else { "" })) };
         if let Some(r) = rs.first() { sub.push(rule_summary(r)); }
+        if let Some(h) = home_of(cfg, cls) { sub.push(format!("Opens on workspace {}", gs(&h, "workspace"))); }
         let s = if sub.is_empty() { "No rules yet".to_string() } else { sub.join("\n") };
         info(&format!("app:{}", cls), cls, &s, vec![("icon", json!(icon_for(cls))), ("nav", json!(true)), ("badge", tag)])
     }
@@ -92,7 +114,8 @@ impl Windows {
     fn open_editor(&mut self, cls: &str) {
         let wins: Vec<Value> = ipc::clients().into_iter().filter(|c| gs(c, "class") == cls).collect();
         let mut rs: Vec<Value> = rules_of(&C::load_config()).into_iter().filter(|r| gs(r, "class") == cls).collect();
-        if rs.is_empty() {
+        let new = rs.is_empty();
+        if new {
             let mut base = json!({"class": cls});
             if let Some(w) = wins.first() {
                 let cap = place::capture(w, Some(&C::normalize(&base, None)));
@@ -100,7 +123,10 @@ impl Windows {
             }
             rs = vec![C::normalize(&base, None)];
         }
-        self.view = Some((cls.to_string(), rs.iter().map(|r| C::normalize(r, None)).collect()));
+        let rs: Vec<Value> = rs.iter().map(|r| C::normalize(r, None)).collect();
+        self.fresh = if new { rs.first().cloned() } else { None };
+        self.home = None;
+        self.view = Some((cls.to_string(), rs));
     }
 
     fn editor_sections(&mut self) -> Vec<Value> {
@@ -113,6 +139,18 @@ impl Windows {
         let wins = self.wins();
         let mut out = vec![sec(&cls, vec![info("intro", "Window rules", APP_EDIT_INTRO, vec![("icon", json!(icon_for(&cls)))])], "",
                                vec![actl("ed_cancel", "Cancel"), actp("ed_save", "Save")])];
+        let mut wsopts: Vec<String> = vec!["Wherever it's launched".into()];
+        wsopts.extend(wsbehave::DEFAULT_WORKSPACES.iter().map(|s| format!("Workspace {}", s)));
+        let cur = home_of(&cfg, &cls);
+        let sel = self.home.clone().unwrap_or_else(|| cur.as_ref().map(|h| gs(h, "workspace")).unwrap_or_default());
+        let at = wsbehave::DEFAULT_WORKSPACES.iter().position(|s| *s == sel).map(|i| i as i64 + 1).unwrap_or(0);
+        let shared = cur.map(|h| wsbehave::pretty(&gs(&h, "class"))).filter(|p| p.contains(", "));
+        let mut top = vec![choice("home", "Open on workspace", &wsopts, at,
+            &shared.map(|p| format!("Shared by {}", p)).unwrap_or_else(|| "The app always starts there".into()), true, None, None)];
+        if memory::load().contains_key(&cls) {
+            top.push(buttons("mem", vec![bi("mem_forget", "Forget remembered position", None)]));
+        }
+        out.push(sec("Workspace", top, "", vec![]));
         if !wins.is_empty() {
             let rows = wins.iter().enumerate().map(|(i, w)| {
                 let t = trunc(&strip_title(w), 90);
@@ -149,7 +187,7 @@ impl Windows {
                 choice(&k("mode"), "Window mode", &labels(&C::MODE_LABELS), mi, "How the window opens. Floating also works on tiled workspaces.", true, None, None),
                 choice(&k("profile"), "Layout profile", &popts, pi, "Only use this rule with a certain monitor setup", true, None, None),
                 entry(&k("title"), "Only if window title contains", &gs(r, "title"), "Blank for any title", "", true, None, false),
-                entry(&k("workspace"), "Only on workspace", &py::s(&r["workspace"]), "Blank for any workspace", "", true, None, false),
+                entry(&k("workspace"), "Only apply on workspace", &py::s(&r["workspace"]), "A condition, it does not move the app. Blank for any", "", true, None, false),
                 switch(&k("on_open"), "Apply when it opens", if !mode.is_empty() { true } else { gb(r, "on_open") },
                        if !mode.is_empty() { "Always on with a window mode" } else { "Place the app as it launches, if it opens floating or on the set workspace" }, mode.is_empty()),
                 switch(&k("size"), "Set size", gb(r, "size"), "", free),
@@ -257,22 +295,28 @@ impl Page for Windows {
         let rows: Vec<Value> = names.iter().map(|cls| self.app_row(&cfg, cls, &by_cls.iter().find(|x| &x.0 == cls).unwrap().1)).collect();
         let mut saved: Vec<String> = vec![];
         for r in rules_of(&cfg) { let c = gs(&r, "class"); if !saved.contains(&c) && !names.contains(&c) { saved.push(c); } }
+        for c in memory::load().keys() { if !saved.contains(c) && !names.contains(c) { saved.push(c.clone()); } }
         let saved = sorted_ci(saved);
-        let mut out = vec![
-            sec("Open windows", if rows.is_empty() { vec![info("none", "No windows found", "", vec![])] } else { rows },
-                "Pick an app to set its size and position. Tip: float a window, drag it where you want it, then use Use current layout, or the Save focused window shortcut.", vec![]),
-            sec0("Saved apps (not open)", if saved.is_empty() { vec![info("none2", "None", "", vec![])] } else { saved.iter().map(|c| self.app_row(&cfg, c, &[])).collect() }),
-            sec0("", vec![entry("add", "Add an app by class name", "", "For example com.discordapp.Discord", "", true, Some("Open"), false)]),
-        ];
         let d = cfg.get("default").cloned().unwrap_or(json!({}));
+        let fa = py::truthy(&v(&self.d, "float_all", json!(gb(&Value::Object(cfg.clone()), "float_all"))));
+        let rem = py::truthy(&v(&self.d, "remember", json!(memory::enabled(&cfg))));
         let en = py::truthy(&v(&self.d, "def_en", json!(gb(&d, "enabled"))));
-        out.push(sec("Other apps", vec![
-            switch("def_en", "Resize other apps too", en, "", true),
+        let mut all = vec![
+            switch("float_all", "Float all windows", fa, "Every app, on every workspace. An app set to Tile stays tiled.", true),
+            switch("remember", "Remember where I leave windows", rem, "A floating app reopens with its last size and position. Your rules win.", true),
+            switch("def_en", "Default size for other apps", en, "For floating apps with no rules of their own", true),
             spin("def_w", "Width", py::float(&v(&self.d, "def_w", d["width"].clone())), 50.0, 10000.0, 10.0, 0, "", en, Some("px")),
             spin("def_h", "Height", py::float(&v(&self.d, "def_h", d["height"].clone())), 50.0, 10000.0, 10.0, 0, "", en, Some("px")),
             switch("def_c", "Center on screen", py::truthy(&v(&self.d, "def_c", json!(gs(&d, "position") == "center"))), "", en),
-        ], "Size for floating apps that have no rules of their own.", vec![actp("def_save", "Save")]));
-        out
+        ];
+        if !memory::load().is_empty() { all.push(buttons("mem", vec![bi("mem_clear", "Forget all remembered positions", None)])); }
+        vec![
+            sec("All windows", all, "", vec![actp("all_save", "Save")]),
+            sec("Open apps", if rows.is_empty() { vec![info("none", "No windows found", "", vec![])] } else { rows },
+                "Pick an app to choose its workspace, size and position. Tip: float a window, drag it where you want it, then use Use current layout.", vec![]),
+            sec0("Saved apps (not open)", if saved.is_empty() { vec![info("none2", "None", "", vec![])] } else { saved.iter().map(|c| self.app_row(&cfg, c, &[])).collect() }),
+            sec0("", vec![entry("add", "Add an app by class name", "", "For example com.discordapp.Discord", "", true, Some("Open"), false)]),
+        ]
     }
 
     fn act(&mut self, _cx: &mut Cx, rid: &str, value: &Value) -> Option<Value> {
@@ -280,16 +324,40 @@ impl Page for Windows {
         Some(match h(rid).as_str() {
             "app" => { self.open_editor(arg(rid)); ok() }
             "add" => { let t = py::s(value).trim().to_string(); if !t.is_empty() { self.open_editor(&t); } ok() }
-            "def_save" => {
+            "all_save" => {
                 let mut cfg = C::load_config();
+                let was = cfg.get("float_all").map(py::truthy).unwrap_or(false);
+                let fa = py::truthy(&v(&self.d, "float_all", json!(was)));
+                let rem = py::truthy(&v(&self.d, "remember", json!(memory::enabled(&cfg))));
+                cfg.insert("float_all".into(), json!(fa));
+                cfg.insert("remember".into(), json!(rem));
                 let d = cfg.get("default").cloned().unwrap_or(json!({}));
                 cfg.insert("default".into(), C::normalize(&json!({
                     "enabled": v(&self.d, "def_en", d["enabled"].clone()), "size": true, "size_unit": "px",
                     "width": py::int(&v(&self.d, "def_w", d["width"].clone())), "height": py::int(&v(&self.d, "def_h", d["height"].clone())),
                     "position": if py::truthy(&v(&self.d, "def_c", json!(gs(&d, "position") == "center"))) { "center" } else { "none" }}), None));
-                for k in ["def_en", "def_w", "def_h", "def_c"] { self.d.remove(k); }
-                res(commit(&cfg, Some("Saved size for other apps")))
+                for k in ["float_all", "remember", "def_en", "def_w", "def_h", "def_c"] { self.d.remove(k); }
+                let msg = commit(&cfg, Some("Saved"));
+                if fa && !was {
+                    let prof = rules::active_profile(&cfg, None);
+                    for c in ipc::clients() {
+                        let tiles = rules::match_rule(&cfg, &c, false, Some(&prof)).map(|r| gs(&r, "mode") == "tile").unwrap_or(false);
+                        if !tiles && !gb(&c, "floating") && !gb(&c, "fullscreen") && gs(&c, "class") != crate::paths::APP_ID { wsbehave::set_floating(&gs(&c, "address"), true); }
+                    }
+                }
+                // remembering needs the background service
+                if rem && crate::sys::daemon_pid().is_none() && std::env::var_os("HYPRLAND_INSTANCE_SIGNATURE").is_some() {
+                    if let Ok(exe) = std::env::current_exe() { let _ = std::process::Command::new(exe).arg("--daemon").spawn(); }
+                }
+                res(msg)
             }
+            "home" => {
+                let i = py::int(value) as usize;
+                self.home = Some(if i == 0 { String::new() } else { wsbehave::DEFAULT_WORKSPACES.get(i - 1).map(|s| s.to_string()).unwrap_or_default() });
+                ok()
+            }
+            "mem_forget" => { memory::forget(self.view.as_ref().map(|v| v.0.as_str())); ok() }
+            "mem_clear" => { memory::forget(None); ok() }
             "use" => {
                 let i = argi(rid);
                 let Some(c) = self.window_for(i) else { return Some(toast("That window has closed")) };
@@ -339,10 +407,13 @@ impl Page for Windows {
                 let rest: Vec<Value> = all.into_iter().filter(|r| gs(r, "class") != cls).collect();
                 let idx = idx.min(rest.len());
                 let mut new = rest[..idx].to_vec();
-                new.extend(rs);
+                if !(rs.len() == 1 && self.fresh.as_ref() == rs.first()) { new.extend(rs); }
                 new.extend(rest[idx..].iter().cloned());
                 cfg.insert("rules".into(), Value::Array(new));
-                res(commit(&cfg, Some(&format!("Saved {}", cls))))
+                let home = self.home.take().and_then(|ws| set_home(&mut cfg, &cls, &ws));
+                let msg = commit(&cfg, Some(&format!("Saved {}", cls)));
+                if let Some(h) = home.filter(|h| !gb(h, "removed")) { wsbehave::move_open_windows(&[h]); }
+                res(msg)
             }
             _ => return None,
         })

@@ -1,5 +1,7 @@
 # Hyprsidius
 
+<img src="docs/logo.png" alt="Hyprsidius logo" width="200">
+
 ![Hyprsidius on Ryoku](docs/screenshot.png)
 
 One app to set up my PCs, whichever OS they run. It detects the setup and shows only what fits it:
@@ -22,6 +24,18 @@ and imported border or blur settings are not applied. Hyprsidius adds its line t
 Not yet tested on a real Ryoku machine.
 
 Wrong setup detected? System > Your setup > Choose it myself.
+
+## Windows
+
+Everything about an app's window is on the **Windows** page (Hyprland setups).
+
+- **Float all windows**: every app floats on every workspace. An app set to Tile stays tiled.
+- **Remember where I leave windows**: a floating app reopens with its last size and position. Needs the background
+  service. Apps with more than one window open are left alone, and your own rules always win.
+- **Default size for other apps**: size and centring for floating apps with no rules.
+- **Per app**: the workspace it opens on, window mode, size, position, pin, opacity, animations and border.
+
+Per-workspace float, layout and gaps stay on the Workspaces page. Whole-workspace layouts are Scenes.
 
 ## Install or update
 

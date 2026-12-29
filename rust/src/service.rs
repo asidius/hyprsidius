@@ -3,7 +3,7 @@
 //! Service: listens to Hyprland's events and applies window rules, workspace rules and profiles.
 
 use crate::config::{self, gb, gs, Cfg};
-use crate::{ipc, palette, place, py, rules, sys, terminal, tray, wsbehave};
+use crate::{ipc, memory, palette, place, py, rules, sys, terminal, tray, wsbehave};
 use serde_json::Value;
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader};
@@ -106,6 +106,11 @@ impl Svc {
         let conf = self.cfg();
         let fws = wsbehave::float_workspaces(&conf);
         let Some(c) = ipc::find_client(&addr) else { return };
+        if conf.get("float_all").map(py::truthy).unwrap_or(false) {
+            let tiles = rules::match_rule(&conf, &c, false, self.profile().as_deref()).map(|r| gs(&r, "mode") == "tile").unwrap_or(false);
+            if !tiles && !gb(&c, "floating") && !gb(&c, "fullscreen") { wsbehave::set_floating(&addr, true); }
+            return self.handle(addr, false, true, false);
+        }
         if fws.contains(&wsname) && !gb(&c, "floating") {
             wsbehave::set_floating(&addr, true);
             self.st.lock().unwrap().floated.insert(addr.clone(), wsname);
@@ -117,10 +122,11 @@ impl Svc {
                 if tile_back { wsbehave::set_floating(&addr, false); return; }
             }
         }
-        self.handle(addr, false, true);
+        self.handle(addr, false, true, false);
     }
 
-    fn handle(&self, addr: String, opened: bool, retry: bool) {
+    /// `recall`: a window that just opened or floated may take its remembered layout.
+    fn handle(&self, addr: String, opened: bool, retry: bool, recall: bool) {
         let rule;
         let c;
         {
@@ -133,7 +139,10 @@ impl Svc {
             c = cl;
             let conf = self.cfg();
             let prof = self.profile();
-            let r = rules::match_rule(&conf, &c, opened, prof.as_deref());
+            let mut r = rules::match_rule(&conf, &c, opened, prof.as_deref());
+            if recall && memory::enabled(&conf) && gb(&c, "floating") && !gb(&c, "fullscreen") && !r.as_ref().map(memory::places).unwrap_or(false) {
+                if let Some(m) = memory::rule_for(&c) { r = Some(m); }
+            }
             let class = gs(&c, "class");
             let title = short(&gs(&c, "title"), 40);
             let mode = r.as_ref().map(|r| gs(r, "mode")).unwrap_or_default();
@@ -165,7 +174,7 @@ impl Svc {
 
     fn later(&self, ms: u64, addr: String, opened: bool) {
         let me = self.clone();
-        thread::spawn(move || { thread::sleep(Duration::from_millis(ms)); me.handle(addr, opened, false); });
+        thread::spawn(move || { thread::sleep(Duration::from_millis(ms)); me.handle(addr, opened, false, true); });
     }
 
     fn recheck(&self, addr: &str, rule: &Value, nudge: bool) {
@@ -285,6 +294,17 @@ fn start_service() -> Option<Arc<AtomicBool>> {
         if n > 0 { log(&format!("workspace lock: swept {} window(s) off unassigned workspaces", n)); }
     });
 
+    // remember where floating windows are left, once they have been open long enough to be placed
+    let first: Arc<Mutex<HashMap<String, Instant>>> = Arc::new(Mutex::new(HashMap::new()));
+    svc.every(2.0, move |s| {
+        if !memory::enabled(&s.cfg()) { return; }
+        let clients = ipc::clients();
+        let mut f = first.lock().unwrap();
+        f.retain(|a, _| clients.iter().any(|c| gs(c, "address") == *a));
+        for c in &clients { f.entry(gs(c, "address")).or_insert_with(Instant::now); }
+        memory::record(&clients, |a| f.get(a).map(|t| t.elapsed() > Duration::from_secs(4)).unwrap_or(false));
+    });
+
     svc.cfg();
     svc.check_profile();
     svc.st.lock().unwrap().started = true;
@@ -340,9 +360,9 @@ fn start_service() -> Option<Arc<AtomicBool>> {
                         thread::spawn(move || me.lock_workspace(lastp));
                     }
                 }
-                "openwindow" => { let (me, a) = (s.clone(), format!("0x{}", parts[0])); thread::spawn(move || me.handle(a, true, true)); }
+                "openwindow" => { let (me, a) = (s.clone(), format!("0x{}", parts[0])); thread::spawn(move || me.handle(a, true, true, true)); }
                 "movewindowv2" => { let (me, a) = (s.clone(), format!("0x{}", parts[0])); thread::spawn(move || me.on_move(a, lastp)); }
-                "changefloatingmode" if lastp == "1" => { let (me, a) = (s.clone(), format!("0x{}", parts[0])); thread::spawn(move || me.handle(a, false, true)); }
+                "changefloatingmode" if lastp == "1" => { let (me, a) = (s.clone(), format!("0x{}", parts[0])); thread::spawn(move || me.handle(a, false, true, true)); }
                 _ => {}
             }
         }

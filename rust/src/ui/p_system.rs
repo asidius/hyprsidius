@@ -210,8 +210,7 @@ impl Settings {
 fn ticon(st: &str) -> String {
     let d = paths::app_dir().join("icons");
     let name = misc::tray_icon(st);
-    let png = d.join("tray").join(format!("{}-32.png", name));
-    if png.exists() { png.to_string_lossy().into_owned() } else { d.join(format!("{}.svg", name)).to_string_lossy().into_owned() }
+    d.join("tray").join(format!("{}-32.png", name)).to_string_lossy().into_owned()
 }
 
 impl Page for Settings {

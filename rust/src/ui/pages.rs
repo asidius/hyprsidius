@@ -37,7 +37,7 @@ pub fn nav(k: &str) -> (&'static str, &'static str) {
 
 pub fn desc(k: &str) -> &'static str {
     match k {
-        "windows" => "Sizes and positions for each app's windows", "scenes" => "Save how your windows are laid out and bring it back",
+        "windows" => "Float, size, position and workspace for every app", "scenes" => "Save how your windows are laid out and bring it back",
         "wsbehave" => "How each workspace treats windows, and which apps open where", "monitors" => "Resolution, refresh rate, scaling and arrangement",
         "look" => "Borders, gaps, blur and colours", "omarchyshell" => "Omarchy's bar, launcher and menus in place of Noctalia",
         "noirglass" => "The Noir Glass theme and window borders", "keybinds" => "Every shortcut, and your own", "mouse" => "Pointer, scrolling and focus",
@@ -50,7 +50,7 @@ pub fn desc(k: &str) -> &'static str {
 
 pub fn words(k: &str) -> &'static str {
     match k {
-        "windows" => "float size rules position class", "scenes" => "layout save restore", "wsbehave" => "workspace gaming home apps move block",
+        "windows" => "float all remember size rules position class workspace", "scenes" => "layout save restore", "wsbehave" => "workspace gaming home apps move block",
         "monitors" => "display scale scaling resolution refresh rate hz hdr gdk primary vrr",
         "look" => "theme colour color border gaps blur rounding opacity animation wallpaper", "omarchyshell" => "bar launcher quickshell noctalia menu",
         "keybinds" => "shortcut hotkey keys screenshot", "mouse" => "cursor sensitivity focus follow scroll", "apps" => "install packages",

@@ -75,14 +75,15 @@ install -m755 "$GOT" "$BIN.new" && mv -f "$BIN.new" "$BIN"
 
 # App icon (also used by the tray and notifications)
 ICONS="$HOME/.local/share/icons/hicolor"
-install -Dm644 app/icons/hyprsidius.svg "$ICONS/scalable/apps/hyprsidius.svg"
-install -Dm644 app/icons/hyprsidius-symbolic.svg "$ICONS/symbolic/apps/hyprsidius-symbolic.svg"
-install -Dm644 app/icons/hyprsidius.png "$ICONS/256x256/apps/hyprsidius.png"
-# the same icon under the app id: a name bars and docks haven't cached the old picture under
-install -Dm644 app/icons/hyprsidius.svg "$ICONS/scalable/apps/dev.ptdev.Hyprsidius.svg"
-install -Dm644 app/icons/hyprsidius.png "$ICONS/256x256/apps/dev.ptdev.Hyprsidius.png"
-# every tray style, so bars that look icons up by name (Omarchy's) find the one you picked
-for f in app/icons/hyprsidius-tray-*.svg; do install -Dm644 "$f" "$ICONS/scalable/apps/$(basename "$f")"; done
+# drop the old vector icons, which would win over the new ones
+[ -d "$ICONS" ] && find "$ICONS" \( -name 'hyprsidius*.svg' -o -name 'dev.ptdev.Hyprsidius.svg' \) -delete
+# the detailed logo at large sizes, the solid mark where its lines wouldn't show
+for s in 16 22 24 32 48 64 128 256 512; do
+  for n in hyprsidius dev.ptdev.Hyprsidius; do install -Dm644 app/icons/app/$s.png "$ICONS/${s}x$s/apps/$n.png"; done
+done
+for st in light dark; do
+  for s in 22 32 48; do install -Dm644 app/icons/tray/hyprsidius-tray-$st-$s.png "$ICONS/${s}x$s/apps/hyprsidius-tray-$st.png"; done
+done
 command -v gtk-update-icon-cache >/dev/null && gtk-update-icon-cache -f -t "$ICONS" >/dev/null 2>&1 || true
 
 # Named after the app id so bars and docks match the window to its icon

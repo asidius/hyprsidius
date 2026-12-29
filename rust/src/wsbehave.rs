@@ -475,6 +475,9 @@ fn safe_search(pattern: &str, text: &str) -> bool {
 
 /// The open state (float or tile) from the workspace an app is going to, not the one it opened from.
 pub fn build_home_states(cfg: &Cfg, rules: &[Value]) -> Vec<String> {
+    if cfg.get("float_all").map(py::truthy).unwrap_or(false) {
+        return vec![]; // no app is told to tile when everything floats
+    }
     let mut floats = float_workspaces(cfg);
     floats.extend(config_float_workspaces());
     if floats.is_empty() {

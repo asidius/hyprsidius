@@ -79,21 +79,12 @@ pub fn clear_noctalia_state_idle() -> bool {
 }
 
 // ---------------------------------------------------------------- tray icon styles
-pub const TRAY_STYLES: [(&str, &str); 7] = [
-    ("outline-light", "App icon, line style, light (for dark bars)"), ("outline-dark", "App icon, line style, dark (for light bars)"),
-    ("mono-light", "App icon, line style, all white"), ("mono-dark", "App icon, line style, all black"),
-    ("colour", "App icon, full colour"), ("h-light", "Bold H, light"), ("h-dark", "Bold H, dark"),
-];
+pub const TRAY_STYLES: [(&str, &str); 2] = [("light", "Light (for dark bars)"), ("dark", "Dark (for light bars)")];
 
-pub fn tray_style(v: &str) -> &'static str {
-    let v = match v { "light" => "outline-light", "dark" => "outline-dark", o => o };
-    TRAY_STYLES.iter().find(|(k, _)| *k == v).map(|(k, _)| *k).unwrap_or("outline-light")
-}
+/// Older versions had more styles: the dark ones stay dark, everything else is light.
+pub fn tray_style(v: &str) -> &'static str { if v.ends_with("dark") { "dark" } else { "light" } }
 
-pub fn tray_icon(v: &str) -> String {
-    let st = tray_style(v);
-    if st == "colour" { "hyprsidius".into() } else { format!("hyprsidius-tray-{}", st) }
-}
+pub fn tray_icon(v: &str) -> String { format!("hyprsidius-tray-{}", tray_style(v)) }
 
 // ---------------------------------------------------------------- Noctalia's renamed settings
 pub fn fix_noctalia_legacy() -> Vec<String> {

@@ -10,6 +10,7 @@ mod ipc;
 mod kde;
 mod keybinds;
 mod looks;
+mod memory;
 mod misc;
 mod mouse;
 mod myterm;
