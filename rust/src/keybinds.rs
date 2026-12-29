@@ -135,7 +135,7 @@ pub fn describe(dispatcher: &str, arg: &str) -> String {
     if m.is_some() || d.starts_with("hl.") {
         let key = match &m { Some(c) => c[1].trim().to_string(), None => d.strip_prefix("hl.dsp.").unwrap_or(d).trim().to_string() };
         return dsp_name(&key).map(String::from).unwrap_or_else(|| {
-            let k = key.replace('_', " ").replace('.', " ");
+            let k = key.replace(['_', '.'], " ");
             if k.is_empty() { "Hyprland action".into() } else { k }
         });
     }
@@ -175,7 +175,7 @@ fn friendly(rest: &str) -> String {
     let r2 = Regex::new(r"hl\.dsp\.([a-z_.]+)\(([^)]*)\)").unwrap();
     if let Some(m) = r2.captures(rest) {
         let key = &m[1];
-        let nm = dsp_name(key).map(String::from).unwrap_or_else(|| key.replace('_', " ").replace('.', " "));
+        let nm = dsp_name(key).map(String::from).unwrap_or_else(|| key.replace(['_', '.'], " "));
         let ra = Regex::new(r#"(?:direction|workspace|mode|action)\s*=\s*"?([\w:+-]+)"?"#).unwrap();
         let mut a: Vec<String> = ra.captures_iter(&m[2]).map(|c| c[1].to_string()).collect();
         let raw = m[2].trim().trim_matches('"');

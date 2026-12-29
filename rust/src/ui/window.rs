@@ -185,8 +185,8 @@ impl App {
     fn after(&self) {
         let (toasts, dirty, jobs, restyle, check) = {
             let mut e = self.engine.borrow_mut();
-            let r = (std::mem::take(&mut e.cx.toasts), std::mem::take(&mut e.cx.dirty), std::mem::take(&mut e.cx.jobs), std::mem::take(&mut e.cx.restyled), std::mem::take(&mut e.cx.check_updates));
-            r
+            
+            (std::mem::take(&mut e.cx.toasts), std::mem::take(&mut e.cx.dirty), std::mem::take(&mut e.cx.jobs), std::mem::take(&mut e.cx.restyled), std::mem::take(&mut e.cx.check_updates))
         };
         if let Some(t) = toasts.last() { self.toast(t); }
         if jobs { *self.job_until.borrow_mut() = Some(Instant::now() + Duration::from_secs(300)); }

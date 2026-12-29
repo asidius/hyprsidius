@@ -1,6 +1,6 @@
 //! Where Hyprsidius keeps and finds things. Same places as the Python version.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 pub const APP_ID: &str = "dev.ptdev.Hyprsidius";
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -76,5 +76,3 @@ pub fn command(args: &[&str]) -> String {
     };
     std::iter::once(base.as_str()).chain(args.iter().copied()).map(crate::py::shquote).collect::<Vec<_>>().join(" ")
 }
-
-pub fn exists(p: &Path) -> bool { p.exists() }

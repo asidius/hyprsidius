@@ -17,7 +17,7 @@ pub fn fmt_g(x: f64) -> String {
     let sci = format!("{:.5e}", x); // d.ddddde±x
     let (mant, exp) = sci.split_once('e').unwrap();
     let exp: i32 = exp.parse().unwrap();
-    if exp < -4 || exp >= 6 {
+    if !(-4..6).contains(&exp) {
         let m = strip_zeros(mant);
         let sign = if exp < 0 { '-' } else { '+' };
         format!("{}e{}{:02}", m, sign, exp.abs())
@@ -160,6 +160,18 @@ pub fn short_id() -> String {
     b.iter().map(|x| format!("{:02x}", x)).collect()
 }
 
+/// Python's round(x) (ties to even) as an int.
+pub fn round0(x: f64) -> i64 { x.round_ties_even() as i64 }
+/// Python's round(x, 1).
+pub fn round1(x: f64) -> f64 { round_n(x, 1) }
+/// Python's round(x, n).
+pub fn round_n(x: f64, n: i32) -> f64 {
+    let p = 10f64.powi(n);
+    let r = (x * p).round_ties_even() / p;
+    // go through the shortest decimal form so 0.1 + 0.2 style noise doesn't leak
+    format!("{:.*}", n as usize, r).parse().unwrap_or(r)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -178,16 +190,4 @@ mod tests {
         assert_eq!(re_escape("a.b-c d"), "a\\.b\\-c\\ d");
         assert_eq!(lua_q("a\"b\\c\nd"), "\"a\\\"b\\\\c d\"");
     }
-}
-
-/// Python's round(x) (ties to even) as an int.
-pub fn round0(x: f64) -> i64 { x.round_ties_even() as i64 }
-/// Python's round(x, 1).
-pub fn round1(x: f64) -> f64 { round_n(x, 1) }
-/// Python's round(x, n).
-pub fn round_n(x: f64, n: i32) -> f64 {
-    let p = 10f64.powi(n);
-    let r = (x * p).round_ties_even() / p;
-    // go through the shortest decimal form so 0.1 + 0.2 style noise doesn't leak
-    format!("{:.*}", n as usize, r).parse().unwrap_or(r)
 }

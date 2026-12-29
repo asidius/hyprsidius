@@ -94,10 +94,7 @@ impl Engine {
     pub fn wait(&mut self, ms: u64) {
         let end = std::time::Instant::now() + std::time::Duration::from_millis(ms);
         while std::time::Instant::now() < end {
-            match self.rx.recv_timeout(std::time::Duration::from_millis(20)) {
-                Ok((key, done)) => { let cx = &mut self.cx as *mut Cx; if let Some(p) = self.page(&key) { done(p.as_mut(), unsafe { &mut *cx }); } }
-                Err(_) => {}
-            }
+            if let Ok((key, done)) = self.rx.recv_timeout(std::time::Duration::from_millis(20)) { let cx = &mut self.cx as *mut Cx; if let Some(p) = self.page(&key) { done(p.as_mut(), unsafe { &mut *cx }); } }
         }
     }
 

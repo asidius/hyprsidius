@@ -31,7 +31,6 @@ pub fn with(mut r: Value, kw: Kw) -> Value {
 }
 
 pub fn opt_s(s: Option<&str>) -> Value { s.map(|x| json!(x)).unwrap_or(Value::Null) }
-pub fn acts(a: Vec<Value>) -> Value { if a.is_empty() { Value::Null } else { Value::Array(a) } }
 
 pub fn info(rid: &str, title: &str, subtitle: &str, kw: Kw) -> Value { row(rid, "info", title, subtitle, kw) }
 
@@ -66,10 +65,6 @@ pub fn strs<S: AsRef<str>>(v: &[S]) -> Vec<String> { v.iter().map(|s| s.as_ref()
 pub fn entry(rid: &str, title: &str, value: &str, placeholder: &str, subtitle: &str, enabled: bool, apply: Option<&str>, keys: bool) -> Value {
     row(rid, "entry", title, subtitle, vec![("value", json!(value)), ("placeholder", json!(placeholder)), ("enabled", json!(enabled)),
         ("apply", opt_s(apply)), ("keys", json!(keys))])
-}
-
-pub fn button(rid: &str, title: &str, label: &str, subtitle: &str, style: Option<&str>, enabled: bool, icon: Option<&str>) -> Value {
-    row(rid, "button", title, subtitle, vec![("label", json!(label)), ("style", opt_s(style)), ("enabled", json!(enabled)), ("icon", opt_s(icon))])
 }
 
 /// One button of a bar: (id, label, style, enabled)
@@ -163,9 +158,6 @@ pub fn confirm(cid: &str, title: &str, body: &str, c: Confirm) -> Value {
         "danger": c.danger, "value": if c.value.is_null() { json!("") } else { c.value }, "countdown": c.countdown, "cancel_id": c.cancel_id,
         "cancel": if c.cancel.is_empty() { "Cancel" } else { c.cancel },
         "choices": c.choices.iter().map(|(v, l)| json!({"value": v, "label": l})).collect::<Vec<_>>()}})
-}
-pub fn ask(cid: &str, title: &str, body: &str, ok: &str, danger: bool) -> Value {
-    confirm(cid, title, body, Confirm { ok, danger, ..Default::default() })
 }
 
 pub fn pick(pid: &str, title: &str, filters: &[&str], save: bool, name: &str, folder: Option<&str>) -> Value {

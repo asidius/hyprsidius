@@ -141,7 +141,7 @@ impl Svc {
             let prof = self.profile();
             let mut r = rules::match_rule(&conf, &c, opened, prof.as_deref());
             if recall && memory::enabled(&conf) && gb(&c, "floating") && !gb(&c, "fullscreen") && !r.as_ref().map(memory::places).unwrap_or(false) {
-                if let Some(m) = memory::rule_for(&c) { r = Some(m); }
+                if let Some(m) = memory::rule_for(&c) { r = Some(memory::fill(r, m)); }
             }
             let class = gs(&c, "class");
             let title = short(&gs(&c, "title"), 40);
@@ -224,7 +224,7 @@ impl Svc {
 
 fn py_list(v: Option<&Value>) -> String {
     match v.and_then(|v| v.as_array()) {
-        Some(a) => format!("[{}]", a.iter().map(|x| py::s(x)).collect::<Vec<_>>().join(", ")),
+        Some(a) => format!("[{}]", a.iter().map(py::s).collect::<Vec<_>>().join(", ")),
         None => "None".into(),
     }
 }

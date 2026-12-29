@@ -37,6 +37,16 @@ pub fn rule_for(c: &Value) -> Option<Value> {
         "position": "saved", "pos_unit": "%", "x": m["x"], "y": m["y"], "anchor": "top-left", "monitor": m["monitor"]}), None))
 }
 
+/// Your rule with the remembered size and place added, so its workspace and other choices still apply.
+pub fn fill(rule: Option<Value>, remembered: Value) -> Value {
+    let Some(mut r) = rule else { return remembered };
+    for k in ["size", "size_unit", "width", "height", "position", "pos_unit", "x", "y", "anchor"] {
+        r[k] = remembered[k].clone();
+    }
+    if gs(&r, "monitor").is_empty() { r["monitor"] = remembered["monitor"].clone(); }
+    r
+}
+
 /// Note where the floating windows in `addrs` are now. Writes only when something moved.
 pub fn record(clients: &[Value], settled: impl Fn(&str) -> bool) {
     let mut m = load();
@@ -49,4 +59,15 @@ pub fn record(clients: &[Value], settled: impl Fn(&str) -> bool) {
         if m.get(&cls) != Some(&now) { m.insert(cls, now); changed = true; }
     }
     if changed { let _ = config::write_json(&file(), &Value::Object(m)); }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn remembering_keeps_the_rest_of_your_rule() {
+        let r = fill(Some(json!({"class": "a", "workspace": "3", "monitor": ""})), json!({"size": true, "width": 40, "monitor": "DP-1"}));
+        assert_eq!((r["workspace"].as_str(), r["width"].as_i64(), r["monitor"].as_str()), (Some("3"), Some(40), Some("DP-1")));
+    }
 }

@@ -368,7 +368,7 @@ pub fn ansi_spans(text: &str) -> Vec<Vec<Value>> {
     let mut lines: Vec<Vec<Value>> = vec![vec![]];
     let (mut fg, mut bg, mut bold): (Option<String>, Option<String>, bool) = (None, None, false);
     let mut pos = 0;
-    let mut push = |chunk: &str, fg: &Option<String>, bg: &Option<String>, bold: bool, lines: &mut Vec<Vec<Value>>| {
+    let push = |chunk: &str, fg: &Option<String>, bg: &Option<String>, bold: bool, lines: &mut Vec<Vec<Value>>| {
         for (i, part) in chunk.split('\n').enumerate() {
             if i > 0 { lines.push(vec![]); }
             if !part.is_empty() {

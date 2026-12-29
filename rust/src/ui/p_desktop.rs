@@ -275,7 +275,7 @@ impl Page for Workspaces {
                 let (label, names) = self.choices()[i as usize - 1].clone();
                 self.add_home(&a, label.trim_end_matches(" (open now)"), &names)
             }
-            "addcls" => { let n = py::s(value).trim().to_string(); if n.is_empty() { quiet() } else { self.add_home(&a, &n, &[n.clone()]) } }
+            "addcls" => { let n = py::s(value).trim().to_string(); if n.is_empty() { quiet() } else { self.add_home(&a, &n, std::slice::from_ref(&n)) } }
             "save" => self.save(),
             _ => return None,
         })

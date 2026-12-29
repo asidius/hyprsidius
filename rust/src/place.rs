@@ -155,11 +155,10 @@ pub fn apply_rule(addr: &str, rule: &Value, make_float: bool, focus: bool, clien
             let rel = config::load_state().get("move_relative").cloned();
             let relb = rel.as_ref().map(py::truthy);
             pairs.push(if relb == Some(true) { move_pair(addr, lx, ly) } else { move_pair(addr, ox + lx, oy + ly) });
-            if rel.is_none() || rel == Some(Value::Null) {
-                if (ox, oy) != (0, 0) {
+            if (rel.is_none() || rel == Some(Value::Null))
+                && (ox, oy) != (0, 0) {
                     calibrate = Some((ox, oy, lx, ly));
                 }
-            }
         }
         _ => {}
     }

@@ -1,6 +1,6 @@
 //! Apps Hyprsidius installs, how to tell they're installed, and the scripts that install them.
 
-use crate::config::{gb, gs};
+use crate::config::gs;
 use crate::paths;
 use crate::py::{self, shquote};
 use crate::sys;
@@ -306,5 +306,3 @@ pub fn write_mangohud_conf() -> (bool, String) {
     })();
     match r { Ok(m) => (true, m), Err(e) => (false, format!("Couldn't write the MangoHud config: {}", e)) }
 }
-
-pub fn is_simple(a: &Value) -> bool { gb(a, "simple") }
