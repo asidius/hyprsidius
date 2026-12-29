@@ -18,6 +18,8 @@ System (every setup): **Replug USB** cuts every USB device off for a few seconds
 (fixes USB audio dongles that come up quiet after a shutdown), optionally after every login.
 ### Ryoku
 
+**Dossier theme** (Omarchy): Look page > Dossier theme, or `hyprsidius --dossier-theme`. Makes Omarchy match MiniNord and MiniAgent; switch it off to get your old theme back.
+
 Detected by `/etc/ryoku-release`. Ryoku manages its own look, so Look, themes, Power, Terminal and the Omarchy bar are hidden,
 and imported border or blur settings are not applied. Hyprsidius adds its line to `~/.config/hypr/user.lua`
 (updates never touch it), not `hyprland.lua`. The workspace lock (1-5 and gaming) still applies.

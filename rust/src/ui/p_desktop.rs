@@ -689,6 +689,9 @@ impl Page for Look {
             out.insert(0, sec("Wallpaper theme", vec![switch("wall_theme", "Theme from my wallpaper", crate::omtheme::enabled(&cfg),
                 "The whole Omarchy theme in the apps' colours, turned to your wallpaper's hue", true)],
                 "Turn off to go back to the theme you had.", vec![]));
+            out.insert(0, sec("Dossier theme", vec![switch("dossier_theme", "Match MiniNord and MiniAgent", crate::omtheme::dossier_on(),
+                "Paper on black: bar, menus, notifications, lock screen, terminals, window borders and wallpaper", true)],
+                "Turns off the wallpaper theme. Borders you set below still override it.", vec![]));
         }
         out
     }
@@ -697,6 +700,12 @@ impl Page for Look {
         let i = arg(rid).to_string();
         let dv = |d: &Map<String, Value>, k: &str, s: Value| v(d, k, s);
         Some(match h(rid).as_str() {
+            "dossier_theme" => {
+                let r = if py::truthy(value) { crate::omtheme::dossier_apply().map(|_| "Dossier theme on") }
+                        else { crate::omtheme::dossier_revert().map(|_| "Back to your theme") };
+                crate::rules::sync_rules(&C::load_config(), false);
+                toast(match r { Ok(m) => m.to_string(), Err(e) => e })
+            }
             "wall_theme" => {
                 let on = py::truthy(value);
                 let mut c = C::load_config();

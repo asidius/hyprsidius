@@ -128,6 +128,7 @@ fn run(a: &[&str]) -> i32 {
             println!(":: Tray icon is on");
             0
         }
+        ["--dossier-theme"] => match omtheme::dossier_apply() { Ok(()) => { println!("Theme applied"); 0 } Err(e) => { println!("{}", e); 1 } },
         ["--wallpaper-theme"] => match omtheme::sync(true) { Ok(c) => { println!("{}", if c { "Theme applied" } else { "Nothing to do" }); 0 } Err(e) => { println!("{}", e); 1 } },
         ["--restore"] => { rules::restore_waybar(); omarchy::restore(); 0 }
         ["--post-theme"] => { hooks::post_theme(); 0 }

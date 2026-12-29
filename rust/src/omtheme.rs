@@ -129,6 +129,46 @@ pub fn revert() {
     }
 }
 
+/// "Dossier": a fixed theme in the MiniNord / MiniAgent look, shipped in app/themes.
+pub const DOSSIER: &str = "dossier";
+const DOSSIER_FILES: [&str; 6] = ["colors.toml", "hyprland.lua", "shell.toml", "chromium.theme", "preview.png", "backgrounds/dossier.png"];
+
+pub fn dossier_on() -> bool { current_name() == DOSSIER }
+
+/// Copy the theme into Omarchy and switch to it. The wallpaper theme is turned off so it can't take over.
+pub fn dossier_apply() -> Result<(), String> {
+    if sys::which("omarchy-theme-set").is_none() { return Err("This theme needs Omarchy".into()); }
+    let src = paths::app_dir().join("themes/dossier-omarchy");
+    let dst = paths::xdg_config().join("omarchy/themes").join(DOSSIER);
+    std::fs::create_dir_all(dst.join("backgrounds")).map_err(|e| e.to_string())?;
+    for f in DOSSIER_FILES {
+        std::fs::copy(src.join(f), dst.join(f)).map_err(|e| format!("{}: {}", f, e))?;
+    }
+    let mut before = current_name();
+    // coming from the wallpaper theme: go back to what was there before it
+    if before == NAME { before = std::fs::read_to_string(previous_file()).unwrap_or_default().trim().to_string(); }
+    if !before.is_empty() && before != DOSSIER { let _ = std::fs::write(dst.join(".previous"), before); }
+    let mut cfg = config::load_config();
+    let wall_was = enabled(&cfg);
+    cfg.insert("wall_theme".into(), serde_json::json!(false));
+    config::save_config(&cfg).map_err(|e| e.to_string())?;
+    if !sys::run_ok(&["omarchy-theme-set", DOSSIER]) {
+        cfg.insert("wall_theme".into(), serde_json::json!(wall_was));
+        let _ = config::save_config(&cfg);
+        return Err("omarchy-theme-set failed".into());
+    }
+    Ok(())
+}
+
+/// Back to the theme you had before Dossier.
+pub fn dossier_revert() -> Result<(), String> {
+    let file = paths::xdg_config().join("omarchy/themes").join(DOSSIER).join(".previous");
+    let prev = std::fs::read_to_string(file).unwrap_or_default().trim().to_string();
+    if prev.is_empty() { return Err("No earlier theme saved: pick one in Omarchy's theme menu".into()); }
+    if !sys::run_ok(&["omarchy-theme-set", &prev]) { return Err("omarchy-theme-set failed".into()); }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     #[test]
