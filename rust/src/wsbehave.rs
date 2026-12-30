@@ -205,7 +205,6 @@ pub fn current(extra: &[String]) -> (Vec<(String, Map<String, Value>)>, (String,
             let w = c.get("workspace").cloned().unwrap_or(Value::Null);
             w.get("name").map(py::s).as_deref() == Some(ws.as_str()) || w.get("id").map(py::s).as_deref() == Some(ws.as_str())
         }).collect();
-        let all_float = !wins.is_empty() && wins.iter().all(|c| c.get("floating").map(py::truthy).unwrap_or(false));
         let gget = |k: &str| r.get(k).filter(|v| !v.is_null() && v.as_array().map(|a| !a.is_empty()).unwrap_or(true)).and_then(gap);
         let gi = gget("gapsIn").filter(|v| *v >= 0).unwrap_or(g.1);
         let go = gget("gapsOut").filter(|v| *v >= 0).unwrap_or(g.2);
@@ -218,7 +217,6 @@ pub fn current(extra: &[String]) -> (Vec<(String, Map<String, Value>)>, (String,
         m.insert("gaps_out".into(), json!(go));
         m.insert("float".into(), json!(fl));
         m.insert("float_source".into(), json!(if fl { "config" } else { "" }));
-        m.insert("looks_floating".into(), json!(all_float));
         m.insert("windows".into(), json!(wins.len()));
         out.push((ws, m));
     }

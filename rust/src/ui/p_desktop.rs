@@ -71,8 +71,9 @@ impl Workspaces {
     fn choices(&mut self) -> &Vec<(String, Vec<String>)> { if self.ch.is_none() { self.ch = Some(app_choices()); } self.ch.as_ref().unwrap() }
 
     fn float_now(sv: &Map<String, Value>, c: &Map<String, Value>) -> bool {
+        // only a saved choice or your config count, never what the open windows happen to be doing
         if py::truthy(mget(sv, "managed")) { sv.get("float").map(py::truthy).unwrap_or(py::truthy(mget(c, "float"))) }
-        else { py::truthy(mget(c, "float")) || py::truthy(mget(c, "looks_floating")) }
+        else { py::truthy(mget(c, "float")) }
     }
 
     fn add_home(&mut self, ws: &str, label: &str, names: &[String]) -> Value {
@@ -106,7 +107,7 @@ impl Workspaces {
             let mut vv = Map::new();
             vv.insert("float".into(), json!(fl));
             vv.insert("tile_back".into(), json!(py::truthy(&self.dv(&k("back"), sv.get("tile_back").cloned().unwrap_or(json!(true))))));
-            vv.insert("float_size".into(), json!(py::truthy(&self.dv(&k("fsz"), sv.get("float_size").cloned().unwrap_or(json!(fnow)))) && fl));
+            vv.insert("float_size".into(), json!(py::truthy(&self.dv(&k("fsz"), sv.get("float_size").cloned().unwrap_or(json!(false)))) && fl));
             vv.insert("float_w".into(), json!(py::int(&self.dv(&k("fw"), sv.get("float_w").cloned().unwrap_or(json!(60))))));
             vv.insert("float_h".into(), json!(py::int(&self.dv(&k("fh"), sv.get("float_h").cloned().unwrap_or(json!(70))))));
             vv.insert("layout".into(), json!(layout_opts.get(li).cloned().unwrap_or_default()));
@@ -255,7 +256,7 @@ impl Page for Workspaces {
             if !is_open { continue; }
             let mode = py::int(&self.dv(&k("mode"), json!(if fnow { 1 } else { 0 })));
             let own = py::truthy(&self.dv(&k("own"), sv.get("custom_gaps").cloned().unwrap_or(json!(false))));
-            let fsz = py::truthy(&self.dv(&k("fsz"), sv.get("float_size").cloned().unwrap_or(json!(fnow))));
+            let fsz = py::truthy(&self.dv(&k("fsz"), sv.get("float_size").cloned().unwrap_or(json!(false))));
             let lay_cur = sv.get("layout").map(py::s).unwrap_or_else(|| if py::truthy(mget(c, "layout_from_rule")) { py::s(mget(c, "layout")) } else { String::new() });
             let mut lo = vec![format!("Same as everywhere ({})", glob.0)];
             lo.extend(W::LAYOUTS.iter().map(|s| s.to_string()));
