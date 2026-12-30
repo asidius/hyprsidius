@@ -11,8 +11,12 @@ use serde_json::{json, Map, Value};
 const ROTATIONS: [&str; 8] = ["Normal", "90°", "180°", "270°", "Flipped", "Flipped 90°", "Flipped 180°", "Flipped 270°"];
 const VRR: [&str; 4] = ["Off", "On", "Fullscreen only", "Fullscreen games and video"];
 const BAR_STYLES: [(&str, &str); 4] = [("numbers", "Numbers"), ("japanese", "Japanese 一 二 三"), ("roman", "Roman I II III"), ("dots", "Dots")];
+const BAR_MARKS: [(&str, &str); 4] = [("filled", "Filled box"), ("outline", "Outline box"), ("underline", "Underline"), ("colour", "Colour only")];
+/// (key, title, colour shown until one is picked)
+const BAR_COLOURS: [(&str, &str, &str); 3] = [("current", "Current workspace", "#d9452f"), ("busy", "Has windows", "#e4e0d8"), ("empty", "Empty", "#8f897a")];
 const MODE_SPECIAL: [(&str, &str); 3] = [("preferred", "Preferred"), ("highres", "Highest resolution"), ("highrr", "Highest refresh rate")];
 
+fn bar_value(cfg: &C::Cfg) -> Option<&Value> { cfg.get("bar_symbols") }
 fn ws_label(ws: &str) -> String { if ws == "gaming" { "“gaming”".into() } else { ws.into() } }
 fn obj(v: Option<&Value>) -> Map<String, Value> { v.and_then(|x| x.as_object()).cloned().unwrap_or_default() }
 fn mget<'a>(m: &'a Map<String, Value>, k: &str) -> &'a Value { m.get(k).unwrap_or(&Value::Null) }
@@ -152,7 +156,19 @@ impl Workspaces {
                 let t: String = t.trim().chars().take(3).collect();
                 if !t.is_empty() { custom.insert(ws.into(), json!(t)); }
             }
-            c.insert("bar_symbols".into(), json!({"style": BAR_STYLES[i.min(BAR_STYLES.len() - 1)].0, "custom": custom}));
+            let mut out = obj(bar_value(&cfg));
+            out.insert("style".into(), json!(BAR_STYLES[i.min(BAR_STYLES.len() - 1)].0));
+            out.insert("custom".into(), Value::Object(custom));
+            let mat = BAR_MARKS.iter().position(|x| Some(x.0) == bar.get("mark").and_then(|v| v.as_str())).unwrap_or(0);
+            let m = py::int(&self.dv("sym_mark", json!(mat))) as usize;
+            out.insert("mark".into(), json!(BAR_MARKS[m.min(BAR_MARKS.len() - 1)].0));
+            // only picked colours are stored, so the rest keep following the theme
+            for (key, _, _) in BAR_COLOURS {
+                if let Some(v) = self.d.get(&format!("sym_c:{}", key)) { out.insert(key.into(), v.clone()); }
+            }
+            out.insert("empty_brightness".into(), json!(py::int(&self.dv("sym_dim", bar.get("empty_brightness").cloned().unwrap_or(json!(35))))));
+            out.insert("dot".into(), json!(py::truthy(&self.dv("sym_dot", bar.get("dot").cloned().unwrap_or(json!(true))))));
+            c.insert("bar_symbols".into(), Value::Object(out));
         }
         let mut msg = commit(&c, Some("Workspaces applied")).unwrap_or_default();
         place::place_workspaces(&C::load_config(), false);
@@ -205,6 +221,17 @@ impl Page for Workspaces {
                 rows.push(entry(&k, &format!("Workspace {}", ws_label(ws)), &val, hint, "", true, None, false));
             }
             out.push(sec("Bar symbols", rows, "What the Omarchy bar shows for each workspace. Type any character or icon to override the style. Applies on Save.", vec![]));
+            let mark = bar.get("mark").map(py::s).unwrap_or_default();
+            let mat = BAR_MARKS.iter().position(|x| x.0 == mark).unwrap_or(0);
+            let mut rows = vec![choice("sym_mark", "Current workspace highlight", &strs(&BAR_MARKS.map(|x| x.1)), py::int(&self.dv("sym_mark", json!(mat))), "", true, None, None)];
+            for (key, title, shown) in BAR_COLOURS {
+                let id = format!("sym_c:{}", key);
+                let val = py::s(&self.dv(&id, bar.get(key).cloned().unwrap_or(json!(shown))));
+                rows.push(colour(&id, &format!("{} colour", title), &val, if bar.contains_key(key) { "" } else { "Follows the theme until you pick one" }, true, false));
+            }
+            rows.push(spin("sym_dim", "Empty brightness", py::float(&self.dv("sym_dim", bar.get("empty_brightness").cloned().unwrap_or(json!(35)))), 10.0, 100.0, 5.0, 0, "", true, Some("%")));
+            rows.push(switch("sym_dot", "Dot under workspaces with windows", py::truthy(&self.dv("sym_dot", bar.get("dot").cloned().unwrap_or(json!(true)))), "", true));
+            out.push(sec("Bar states", rows, "How the current, busy and empty workspaces look on the Omarchy bar. Applies on Save.", vec![]));
         }
         let mut rows = vec![];
         let mut layout_opts = vec!["".to_string()];

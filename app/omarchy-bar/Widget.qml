@@ -4,6 +4,7 @@ import Quickshell
 import Quickshell.Hyprland
 import Quickshell.Io
 import qs.Commons
+import qs.Commons as Commons
 import qs.Ui
 
 // Written by Hyprsidius. Each bar lists only the workspaces on its own monitor, out of 1-5 and gaming.
@@ -28,6 +29,17 @@ BarWidget {
   function readSymbols(text) {
     try { root.symbols = JSON.parse(text).bar_symbols || ({}) } catch (e) { root.symbols = ({}) }
   }
+
+  // Looks of the three states, from the same page. Unset colours follow the theme.
+  readonly property string mark: root.symbols.mark || "filled"
+  readonly property color currentColour: root.symbols.current || (root.bar ? root.bar.urgent : Commons.Color.urgent)
+  readonly property color busyColour: root.symbols.busy || (root.bar ? root.bar.barForeground : Commons.Color.foreground)
+  readonly property color emptyColour: root.symbols.empty || (root.bar ? root.bar.barForeground : Commons.Color.foreground)
+  readonly property real emptyOpacity: (root.symbols.empty_brightness || 35) / 100
+  readonly property bool dot: root.symbols.dot !== false
+
+  // black or white, whichever reads on the filled box
+  function inkOn(c) { return (0.299 * c.r + 0.587 * c.g + 0.114 * c.b) > 0.55 ? "#101010" : "#f4f1ea" }
 
   function label(ws, shown) {
     var key = ws.name === "gaming" ? "gaming" : String(ws.id)
@@ -91,10 +103,38 @@ BarWidget {
         readonly property bool shown: root.monitor !== null && root.monitor.activeWorkspace !== null && root.monitor.activeWorkspace.id === modelData.id
 
         bar: root.bar
+        readonly property bool occupied: modelData.toplevels.values.length > 0
+
         text: root.label(modelData, shown)
-        // the current one takes the accent colour, since its symbol stays
-        active: shown && text !== "󱓻"
-        opacity: shown || modelData.toplevels.values.length > 0 ? 1 : 0.5
+        useActiveColor: false
+        foreground: shown ? (root.mark === "filled" ? root.inkOn(root.currentColour) : root.currentColour)
+                          : occupied ? root.busyColour : root.emptyColour
+        opacity: shown || occupied ? 1 : root.emptyOpacity
+
+        // the current workspace's box or line, behind the symbol
+        Rectangle {
+          z: -1
+          anchors.centerIn: parent
+          visible: parent.shown && (root.mark === "filled" || root.mark === "outline")
+          width: Style.space(18)
+          height: Style.space(18)
+          radius: Style.space(3)
+          color: root.mark === "filled" ? root.currentColour : "transparent"
+          border.width: root.mark === "outline" ? 1 : 0
+          border.color: root.currentColour
+        }
+        Rectangle {
+          anchors.horizontalCenter: parent.horizontalCenter
+          anchors.verticalCenter: parent.verticalCenter
+          anchors.verticalCenterOffset: Style.space(10)
+          readonly property bool line: parent.shown && root.mark === "underline"
+          readonly property bool busyDot: !parent.shown && parent.occupied && root.dot
+          visible: line || busyDot
+          width: line ? Style.space(14) : Style.space(3)
+          height: line ? Style.space(2) : Style.space(3)
+          radius: height / 2
+          color: line ? root.currentColour : root.busyColour
+        }
         horizontalMargin: 6
         verticalPadding: 6
         fixedWidth: root.vertical ? root.barSize : Style.space(20)
