@@ -37,7 +37,7 @@ Everything about an app's window is on the **Windows** page (Hyprland setups).
 - **Default size for other apps**: size and centring for floating apps with no rules.
 - **Per app**: the workspace it opens on, window mode, size, position, pin, opacity, animations and border.
 
-Per-workspace float, layout and gaps stay on the Workspaces page. Whole-workspace layouts are Scenes.
+Per-workspace float, layout and gaps stay on the Workspaces page, as do the Omarchy bar symbols (Japanese, Roman, dots or your own for each workspace, with a gamepad for gaming). Whole-workspace layouts are Scenes.
 
 ## Install or update
 

@@ -10,6 +10,7 @@ use serde_json::{json, Map, Value};
 
 const ROTATIONS: [&str; 8] = ["Normal", "90°", "180°", "270°", "Flipped", "Flipped 90°", "Flipped 180°", "Flipped 270°"];
 const VRR: [&str; 4] = ["Off", "On", "Fullscreen only", "Fullscreen games and video"];
+const BAR_STYLES: [(&str, &str); 4] = [("numbers", "Numbers"), ("japanese", "Japanese 一 二 三"), ("roman", "Roman I II III"), ("dots", "Dots")];
 const MODE_SPECIAL: [(&str, &str); 3] = [("preferred", "Preferred"), ("highres", "Highest resolution"), ("highrr", "Highest refresh rate")];
 
 fn ws_label(ws: &str) -> String { if ws == "gaming" { "“gaming”".into() } else { ws.into() } }
@@ -139,6 +140,20 @@ impl Workspaces {
             }
             c.insert("workspaces".into(), json!({"managed": py::truthy(&self.dv("wm_managed", w.get("managed").cloned().unwrap_or(json!(false)))), "map": map}));
         }
+        if crate::sys::which("omarchy").is_some() {
+            let bar = obj(cfg.get("bar_symbols"));
+            let style = bar.get("style").map(py::s).unwrap_or_default();
+            let at = BAR_STYLES.iter().position(|x| x.0 == style).unwrap_or(0);
+            let i = py::int(&self.dv("sym_style", json!(at))) as usize;
+            let old = obj(bar.get("custom"));
+            let mut custom = Map::new();
+            for ws in W::DEFAULT_WORKSPACES {
+                let t = py::s(&self.dv(&format!("sym:{}", ws), old.get(ws).cloned().unwrap_or(json!(""))));
+                let t: String = t.trim().chars().take(3).collect();
+                if !t.is_empty() { custom.insert(ws.into(), json!(t)); }
+            }
+            c.insert("bar_symbols".into(), json!({"style": BAR_STYLES[i.min(BAR_STYLES.len() - 1)].0, "custom": custom}));
+        }
         let mut msg = commit(&c, Some("Workspaces applied")).unwrap_or_default();
         place::place_workspaces(&C::load_config(), false);
         let moved: Vec<Value> = self.pending.iter().map(|x| x.1.clone()).filter(|h| !gb(h, "removed")).collect();
@@ -176,6 +191,20 @@ impl Page for Workspaces {
             }
             rows.push(buttons("wmb", vec![bi("noir", "Noir Glass layout", None)]));
             out.push(sec("Which monitor", rows, "Choose which monitor each workspace lives on. This overrides the theme, and existing workspaces move over as soon as you press Save.", vec![]));
+        }
+        if crate::sys::which("omarchy").is_some() {
+            let bar = obj(cfg.get("bar_symbols"));
+            let style = bar.get("style").map(py::s).unwrap_or_default();
+            let at = BAR_STYLES.iter().position(|x| x.0 == style).unwrap_or(0);
+            let custom = obj(bar.get("custom"));
+            let mut rows = vec![choice("sym_style", "Style", &strs(&BAR_STYLES.map(|x| x.1)), py::int(&self.dv("sym_style", json!(at))), "", true, None, None)];
+            for ws in W::DEFAULT_WORKSPACES {
+                let k = format!("sym:{}", ws);
+                let val = py::s(&self.dv(&k, custom.get(ws).cloned().unwrap_or(json!(""))));
+                let hint = if ws == "gaming" { "Gamepad" } else { "From the style" };
+                rows.push(entry(&k, &format!("Workspace {}", ws_label(ws)), &val, hint, "", true, None, false));
+            }
+            out.push(sec("Bar symbols", rows, "What the Omarchy bar shows for each workspace. Type any character or icon to override the style. Applies on Save.", vec![]));
         }
         let mut rows = vec![];
         let mut layout_opts = vec!["".to_string()];
@@ -277,6 +306,8 @@ impl Page for Workspaces {
             }
             "addcls" => { let n = py::s(value).trim().to_string(); if n.is_empty() { quiet() } else { self.add_home(&a, &n, std::slice::from_ref(&n)) } }
             "save" => self.save(),
+            // kept as typed: redrawing the page would take the cursor out of the box
+            "sym" => { self.d.insert(rid.into(), value.clone()); quiet() }
             _ => return None,
         })
     }

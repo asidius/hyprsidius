@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Layouts
 import Quickshell
 import Quickshell.Hyprland
+import Quickshell.Io
 import qs.Commons
 import qs.Ui
 
@@ -14,6 +15,37 @@ BarWidget {
     var window = root.QsWindow.window
     var screen = window ? window.screen : null
     return screen ? Hyprland.monitorFor(screen) : Hyprland.focusedMonitor
+  }
+
+  // Symbols picked on Hyprsidius's Workspaces page. A blank one follows the style.
+  property var symbols: ({})
+  readonly property var styles: ({
+    japanese: ["一", "二", "三", "四", "五"],
+    roman: ["I", "II", "III", "IV", "V"],
+    dots: ["•", "•", "•", "•", "•"]
+  })
+
+  function readSymbols(text) {
+    try { root.symbols = JSON.parse(text).bar_symbols || ({}) } catch (e) { root.symbols = ({}) }
+  }
+
+  function label(ws, shown) {
+    var key = ws.name === "gaming" ? "gaming" : String(ws.id)
+    var own = (root.symbols.custom || {})[key]
+    if (own) return own
+    if (key === "gaming") return "\udb80\udeb4"
+    var set = root.styles[root.symbols.style]
+    if (set) return set[ws.id - 1]
+    return shown ? "󱓻" : key
+  }
+
+  FileView {
+    path: (Quickshell.env("XDG_CONFIG_HOME") || Quickshell.env("HOME") + "/.config") + "/hyprsidius/sizes.json"
+    watchChanges: true
+    printErrors: false
+    onFileChanged: reload()
+    onLoaded: root.readSymbols(text())
+    onLoadFailed: root.readSymbols("")
   }
 
   readonly property var mine: {
@@ -59,7 +91,9 @@ BarWidget {
         readonly property bool shown: root.monitor !== null && root.monitor.activeWorkspace !== null && root.monitor.activeWorkspace.id === modelData.id
 
         bar: root.bar
-        text: shown ? "󱓻" : (modelData.name === "gaming" ? "G" : String(modelData.id))
+        text: root.label(modelData, shown)
+        // the current one takes the accent colour, since its symbol stays
+        active: shown && text !== "󱓻"
         opacity: shown || modelData.toplevels.values.length > 0 ? 1 : 0.5
         horizontalMargin: 6
         verticalPadding: 6
