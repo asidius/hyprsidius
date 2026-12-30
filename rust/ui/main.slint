@@ -167,15 +167,17 @@ component Toggle inherits Rectangle {
     in property <bool> checked;
     in property <bool> enabled: true;
     callback toggled(bool);
-    width: 46px; height: 26px; border-radius: 13px;
-    background: checked ? T.accent : T.line; border-width: 0;
+    width: 64px; height: 24px; border-radius: 3px;
+    border-width: 1px; border-color: checked ? T.accent : T.line;
+    background: #101010;
     opacity: enabled ? 1 : 0.45;
-    animate background { duration: 160ms; }
     Rectangle {
-        width: 20px; height: 20px; border-radius: 3px; y: 3px;
-        x: root.checked ? parent.width - self.width - 3px : 3px;
-        background: root.checked ? #101010 : T.dim;
-        animate x { duration: 180ms; easing: ease-out-back; }
+        x: root.checked ? 33px : 3px; y: 3px;
+        width: 28px; height: 18px; border-radius: 3px;
+        background: root.checked ? T.accent : T.line;
+        animate x { duration: 100ms; }
+        Text { text: root.checked ? "ON" : "OFF"; width: 100%; height: 100%; horizontal-alignment: center; vertical-alignment: center;
+            font-size: 9px; font-weight: 700; color: root.checked ? T.accent-text : T.text; }
     }
     TouchArea { enabled: root.enabled; mouse-cursor: pointer; clicked => { root.toggled(!root.checked); } }
 }
