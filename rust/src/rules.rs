@@ -454,10 +454,10 @@ pub fn build_lua(cfg: &Cfg, profile: Option<&str>) -> String {
     }
 
     if map.contains_key("gaming") || paths::hypr_dir().join("noirglass").exists() || paths::hypr_dir().join("blackice").exists() {
-        let g = lua_q(r"(?i)^(fortnite.*|steam_app_.*|gamescope.*|.*-win64-shipping\.exe)$");
+        let g = lua_q(r"(?i)^(fortnite.*|steam_app_.*|gamescope.*|.*\.exe)$");
         out.extend(["".into(), "-- The gaming workspace is never the start workspace and only shows while a game is on it".into(),
                     "pcall(hl.workspace_rule, { workspace = \"name:gaming\", persistent = false, default = false })".into(),
-                    "".into(), "-- Steam games (steam_app_*, their launchers) and Proton games go to the gaming workspace".into(),
+                    "".into(), "-- Steam games (steam_app_*) and Windows games (*.exe, any launcher) go to the gaming workspace".into(),
                     format!("pcall(hl.window_rule, {{ name = \"hyprsidius-games\", match = {{ class = {} }}, workspace = \"name:gaming\", content = \"game\" }})", g),
                     "pcall(hl.window_rule, { name = \"hyprsidius-games-title\", match = { title = \"^Fortnite$\" }, workspace = \"name:gaming\", content = \"game\" })".into()]);
     }
