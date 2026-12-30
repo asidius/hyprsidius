@@ -30,9 +30,9 @@ BarWidget {
     try { root.symbols = JSON.parse(text).bar_symbols || ({}) } catch (e) { root.symbols = ({}) }
   }
 
-  // Looks of the three states, from the same page. Unset colours follow the theme.
+  // Looks of the three states, from the same page. Current is red until another is picked; the other two follow the theme.
   readonly property string mark: root.symbols.mark || "filled"
-  readonly property color currentColour: root.symbols.current || (root.bar ? root.bar.urgent : Commons.Color.urgent)
+  readonly property color currentColour: root.symbols.current || "#d9452f"
   readonly property color busyColour: root.symbols.busy || (root.bar ? root.bar.barForeground : Commons.Color.foreground)
   readonly property color emptyColour: root.symbols.empty || (root.bar ? root.bar.barForeground : Commons.Color.foreground)
   readonly property real emptyOpacity: (root.symbols.empty_brightness || 35) / 100

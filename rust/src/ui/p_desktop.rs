@@ -227,7 +227,7 @@ impl Page for Workspaces {
             for (key, title, shown) in BAR_COLOURS {
                 let id = format!("sym_c:{}", key);
                 let val = py::s(&self.dv(&id, bar.get(key).cloned().unwrap_or(json!(shown))));
-                rows.push(colour(&id, &format!("{} colour", title), &val, if bar.contains_key(key) { "" } else { "Follows the theme until you pick one" }, true, false));
+                rows.push(colour(&id, &format!("{} colour", title), &val, if key == "current" || bar.contains_key(key) { "" } else { "Follows the theme until you pick one" }, true, false));
             }
             rows.push(spin("sym_dim", "Empty brightness", py::float(&self.dv("sym_dim", bar.get("empty_brightness").cloned().unwrap_or(json!(35)))), 10.0, 100.0, 5.0, 0, "", true, Some("%")));
             rows.push(switch("sym_dot", "Dot under workspaces with windows", py::truthy(&self.dv("sym_dot", bar.get("dot").cloned().unwrap_or(json!(true)))), "", true));
