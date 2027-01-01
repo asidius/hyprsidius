@@ -216,7 +216,7 @@ impl Page for Workspaces {
             let at = BAR_STYLES.iter().position(|x| x.0 == style).unwrap_or(0);
             let custom = obj(bar.get("custom"));
             let on = py::truthy(&self.dv("sym_on", bar.get("on").cloned().unwrap_or(json!(true))));
-            let mut rows = vec![switch("sym_on", "Custom workspaces on the bar", on, "Off shows Omarchy's own workspaces", true),
+            let mut rows = vec![switch("sym_on", "Custom workspace look", on, "Off looks like Omarchy's own. Each monitor still shows only its workspaces", true),
                                 choice("sym_style", "Style", &strs(&BAR_STYLES.map(|x| x.1)), py::int(&self.dv("sym_style", json!(at))), "", on, None, None)];
             for ws in W::DEFAULT_WORKSPACES {
                 let k = format!("sym:{}", ws);

@@ -41,8 +41,68 @@ BarWidget {
   // black or white, whichever reads on the filled box
   function inkOn(c) { return (0.299 * c.r + 0.587 * c.g + 0.114 * c.b) > 0.55 ? "#101010" : "#f4f1ea" }
 
+  // Custom look switched off: behave like Omarchy's widget.
+  readonly property bool plain: root.symbols.on === false
+
+  // Omarchy marks the current workspace with its layout: square tiles, circle scrolls, triangle floats.
+  property string activeMode: "dwindle"
+  readonly property int activeId: root.monitor && root.monitor.activeWorkspace ? root.monitor.activeWorkspace.id : -1
+  onActiveIdChanged: root.refresh()
+  Component.onCompleted: root.refresh()
+
+  function refresh() {
+    if (root.activeId === -1 || modeProc.running) return
+    modeProc.command = ["omarchy-hyprland-workspace-layout-current", String(root.activeId)]
+    modeProc.running = true
+  }
+
+  Process {
+    id: modeProc
+    property int asked: -1
+    onStarted: asked = root.activeId
+    stdout: StdioCollector { onStreamFinished: if (text.trim()) root.activeMode = text.trim() }
+    // the workspace changed while we were asking
+    onExited: if (asked !== root.activeId) Qt.callLater(root.refresh)
+  }
+
+  // Super + L asks Omarchy's widget to re-read the layout; ours stands in for it.
+  ShellIpc {
+    target: "omarchy.workspaces"
+
+    function refresh(): void { root.broadcast("refresh") }
+  }
+
+  function focusWorkspace(ws) {
+    Hyprland.dispatch("hl.dsp.focus({ workspace = \"" + (ws.name === "gaming" ? "name:gaming" : ws.id) + "\" })")
+  }
+
+  function cycleLayout() {
+    if (!root.bar) return
+    var command = "omarchy-hyprland-workspace-layout-toggle"
+    if (root.monitor && !root.monitor.focused) {
+      command = "hyprctl dispatch " + Util.shellQuote("hl.dsp.focus({ monitor = \"" + root.monitor.name + "\" })") + " >/dev/null && " + command
+    }
+    root.bar.run(command)
+  }
+
+  property real wheelAccumulator: 0
+
+  function scrollWorkspaces(delta) {
+    var wheel = Util.wheelSteps(root.wheelAccumulator, delta)
+    root.wheelAccumulator = wheel.remainder
+    if (wheel.steps === 0) return
+    var index = root.mine.findIndex(w => w.id === root.activeId)
+    if (index === -1) return
+    var target = Util.clamp(index - wheel.steps, 0, root.mine.length - 1)
+    if (target !== index) root.focusWorkspace(root.mine[target])
+  }
+
   function label(ws, shown) {
     var key = ws.name === "gaming" ? "gaming" : String(ws.id)
+    if (root.plain) {
+      if (shown) return root.activeMode === "scrolling" ? "󰝥" : root.activeMode === "floating" ? "󰔶" : "󱓻"
+      return key === "gaming" ? "\udb80\udeb4" : key
+    }
     var own = (root.symbols.custom || {})[key]
     if (own) return own
     if (key === "gaming") return "\udb80\udeb4"
@@ -76,6 +136,7 @@ BarWidget {
     target: Hyprland
     function onRawEvent(event) {
       var name = event ? String(event.name) : ""
+      if (name === "configreloaded") root.refresh()
       if (name === "workspacev2" || name === "moveworkspacev2" || name === "createworkspacev2" || name === "destroyworkspacev2") {
         Hyprland.refreshMonitors()
         Hyprland.refreshWorkspaces()
@@ -107,15 +168,16 @@ BarWidget {
 
         text: root.label(modelData, shown)
         useActiveColor: false
-        foreground: shown ? (root.mark === "filled" ? root.inkOn(root.currentColour) : root.currentColour)
-                          : occupied ? root.busyColour : root.emptyColour
-        opacity: shown || occupied ? 1 : root.emptyOpacity
+        foreground: root.plain ? (root.bar ? root.bar.barForeground : Commons.Color.foreground)
+                    : shown ? (root.mark === "filled" ? root.inkOn(root.currentColour) : root.currentColour)
+                    : occupied ? root.busyColour : root.emptyColour
+        opacity: shown || occupied ? 1 : root.plain ? 0.5 : root.emptyOpacity
 
         // the current workspace's box or line, behind the symbol
         Rectangle {
           z: -1
           anchors.centerIn: parent
-          visible: parent.shown && (root.mark === "filled" || root.mark === "outline")
+          visible: !root.plain && parent.shown && (root.mark === "filled" || root.mark === "outline")
           width: Style.space(18)
           height: Style.space(18)
           radius: Style.space(3)
@@ -129,7 +191,7 @@ BarWidget {
           anchors.verticalCenterOffset: Style.space(10)
           readonly property bool line: parent.shown && root.mark === "underline"
           readonly property bool busyDot: !parent.shown && parent.occupied && root.dot
-          visible: line || busyDot
+          visible: !root.plain && (line || busyDot)
           width: line ? Style.space(14) : Style.space(3)
           height: line ? Style.space(2) : Style.space(3)
           radius: height / 2
@@ -140,8 +202,10 @@ BarWidget {
         fixedWidth: root.vertical ? root.barSize : Style.space(20)
         fixedHeight: root.barSize
         onPressed: function() {
-          Hyprland.dispatch("hl.dsp.focus({ workspace = \"" + (modelData.name === "gaming" ? "name:gaming" : modelData.id) + "\" })")
+          if (shown && root.plain) root.cycleLayout()
+          else root.focusWorkspace(modelData)
         }
+        onWheelMoved: function(delta) { root.scrollWorkspaces(delta) }
       }
     }
   }

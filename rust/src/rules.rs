@@ -651,21 +651,9 @@ const GLASS_TITLEBAR: &str = r##"do
 end"##;
 
 /// Omarchy's shell bar draws 1-5 on every screen: swap in a widget that shows each monitor's own.
-pub fn sync_omarchy_bar(cfg: &Cfg) {
+pub fn sync_omarchy_bar() {
     if crate::sys::which("omarchy").is_none() { return; }
     let conf = paths::xdg_config().join("omarchy");
-    // switched off on the Workspaces page: hand the bar back to Omarchy
-    if cfg.get("bar_symbols").and_then(|b| b.get("on")).map(|v| !py::truthy(v)).unwrap_or(false) {
-        let shell = std::fs::read_to_string(conf.join("shell.json")).unwrap_or_default();
-        if bar_has(&shell, "hyprsidius.workspaces") {
-            if !bar_has(&shell, "omarchy.workspaces") { crate::sys::run_ok(&["omarchy", "plugin", "enable", "omarchy.workspaces", "--before", "hyprsidius.workspaces"]); }
-            // only drop ours once theirs is really back
-            if bar_has(&std::fs::read_to_string(conf.join("shell.json")).unwrap_or_default(), "omarchy.workspaces") {
-                crate::sys::run_ok(&["omarchy", "plugin", "disable", "hyprsidius.workspaces"]);
-            }
-        }
-        return;
-    }
     let dir = conf.join("plugins/hyprsidius.workspaces");
     let files = [("manifest.json", include_str!("../../app/omarchy-bar/manifest.json")), ("Widget.qml", include_str!("../../app/omarchy-bar/Widget.qml"))];
     let mut changed = false;
@@ -693,7 +681,7 @@ fn bar_has(shell: &str, id: &str) -> bool {
 
 /// Waybar: write your workspace placement into its hyprland/workspaces module. True if it changed.
 pub fn sync_waybar_workspaces(cfg: &Cfg, reload: bool) -> bool {
-    sync_omarchy_bar(cfg);
+    sync_omarchy_bar();
     let map = crate::place::workspace_map(cfg, &ipc::current_monitor_names());
     if map.is_empty() {
         return false;
