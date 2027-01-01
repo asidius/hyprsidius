@@ -158,6 +158,7 @@ impl Workspaces {
                 if !t.is_empty() { custom.insert(ws.into(), json!(t)); }
             }
             let mut out = obj(bar_value(&cfg));
+            out.insert("on".into(), json!(py::truthy(&self.dv("sym_on", bar.get("on").cloned().unwrap_or(json!(true))))));
             out.insert("style".into(), json!(BAR_STYLES[i.min(BAR_STYLES.len() - 1)].0));
             out.insert("custom".into(), Value::Object(custom));
             let mat = BAR_MARKS.iter().position(|x| Some(x.0) == bar.get("mark").and_then(|v| v.as_str())).unwrap_or(0);
@@ -214,24 +215,26 @@ impl Page for Workspaces {
             let style = bar.get("style").map(py::s).unwrap_or_default();
             let at = BAR_STYLES.iter().position(|x| x.0 == style).unwrap_or(0);
             let custom = obj(bar.get("custom"));
-            let mut rows = vec![choice("sym_style", "Style", &strs(&BAR_STYLES.map(|x| x.1)), py::int(&self.dv("sym_style", json!(at))), "", true, None, None)];
+            let on = py::truthy(&self.dv("sym_on", bar.get("on").cloned().unwrap_or(json!(true))));
+            let mut rows = vec![switch("sym_on", "Custom workspaces on the bar", on, "Off shows Omarchy's own workspaces", true),
+                                choice("sym_style", "Style", &strs(&BAR_STYLES.map(|x| x.1)), py::int(&self.dv("sym_style", json!(at))), "", on, None, None)];
             for ws in W::DEFAULT_WORKSPACES {
                 let k = format!("sym:{}", ws);
                 let val = py::s(&self.dv(&k, custom.get(ws).cloned().unwrap_or(json!(""))));
                 let hint = if ws == "gaming" { "Gamepad" } else { "From the style" };
-                rows.push(entry(&k, &format!("Workspace {}", ws_label(ws)), &val, hint, "", true, None, false));
+                rows.push(entry(&k, &format!("Workspace {}", ws_label(ws)), &val, hint, "", on, None, false));
             }
             out.push(sec("Bar symbols", rows, "What the Omarchy bar shows for each workspace. Type any character or icon to override the style. Applies on Save.", vec![]));
             let mark = bar.get("mark").map(py::s).unwrap_or_default();
             let mat = BAR_MARKS.iter().position(|x| x.0 == mark).unwrap_or(0);
-            let mut rows = vec![choice("sym_mark", "Current workspace highlight", &strs(&BAR_MARKS.map(|x| x.1)), py::int(&self.dv("sym_mark", json!(mat))), "", true, None, None)];
+            let mut rows = vec![choice("sym_mark", "Current workspace highlight", &strs(&BAR_MARKS.map(|x| x.1)), py::int(&self.dv("sym_mark", json!(mat))), "", on, None, None)];
             for (key, title, shown) in BAR_COLOURS {
                 let id = format!("sym_c:{}", key);
                 let val = py::s(&self.dv(&id, bar.get(key).cloned().unwrap_or(json!(shown))));
-                rows.push(colour(&id, &format!("{} colour", title), &val, if key == "current" || bar.contains_key(key) { "" } else { "Follows the theme until you pick one" }, true, false));
+                rows.push(colour(&id, &format!("{} colour", title), &val, if key == "current" || bar.contains_key(key) { "" } else { "Follows the theme until you pick one" }, on, false));
             }
-            rows.push(spin("sym_dim", "Empty brightness", py::float(&self.dv("sym_dim", bar.get("empty_brightness").cloned().unwrap_or(json!(35)))), 10.0, 100.0, 5.0, 0, "", true, Some("%")));
-            rows.push(switch("sym_dot", "Dot under workspaces with windows", py::truthy(&self.dv("sym_dot", bar.get("dot").cloned().unwrap_or(json!(true)))), "", true));
+            rows.push(spin("sym_dim", "Empty brightness", py::float(&self.dv("sym_dim", bar.get("empty_brightness").cloned().unwrap_or(json!(35)))), 10.0, 100.0, 5.0, 0, "", on, Some("%")));
+            rows.push(switch("sym_dot", "Dot under workspaces with windows", py::truthy(&self.dv("sym_dot", bar.get("dot").cloned().unwrap_or(json!(true)))), "", on));
             out.push(sec("Bar states", rows, "How the current, busy and empty workspaces look on the Omarchy bar. Applies on Save.", vec![]));
         }
         let mut rows = vec![];
